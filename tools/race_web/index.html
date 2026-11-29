@@ -1,0 +1,1066 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Micromouse – Buổi thi</title>
+<style>
+  :root {
+    --bg: #f3f5f9; --panel: #fff; --ink: #0f172a; --ink2: #334155; --muted: #64748b; --line: #e2e8f0; --soft: #f8fafc;
+    --accent: #2563eb; --accent-soft: #eff6ff; --ok: #16a34a; --ok-soft: #f0fdf4; --warn: #d97706; --warn-soft: #fffbeb;
+    --bad: #dc2626; --bad-soft: #fef2f2; --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 2px 6px rgba(15, 23, 42, .04);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  .top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 10px; padding: 8px 16px;
+         background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .brand { font-size: 16px; font-weight: 600; margin-right: 6px; }
+  .brand span { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 4px; }
+  .conn { display: flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: var(--soft);
+          border: 1px solid var(--line); font-size: 13px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #cbd5e1; flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 3px #bbf7d0; } .dot.wait { background: var(--warn); }
+  .spacer { flex: 1; }
+  button { font: inherit; padding: 6px 12px; border-radius: 9px; border: 1px solid var(--line); background: #fff; color: var(--ink);
+           cursor: pointer; transition: .12s; }
+  button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #1d4ed8; color: #fff; }
+  button.stop { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 700; font-size: 16px; padding: 8px 22px; letter-spacing: .04em; }
+  button.stop:hover:not(:disabled) { background: #b91c1c; color: #fff; }
+  button.big { font-size: 15px; padding: 9px 18px; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  select, input[type=number] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+  input[type=number] { width: 90px; font-size: 15px; }
+  .state { padding: 5px 14px; border-radius: 999px; font-weight: 700; font-size: 13px; background: var(--soft); border: 1px solid var(--line); color: var(--ink2); }
+  .state.run { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .state.pause { background: var(--warn); color: #fff; border-color: var(--warn); }
+  .state.fin { background: var(--ok); color: #fff; border-color: var(--ok); }
+  .state.stuck { background: var(--bad); color: #fff; border-color: var(--bad); }
+  .state.arm { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+  .calbox { margin: 10px 16px 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  .calbox h3 { margin: 0 0 6px; font-size: 14px; }
+  .calbox table { margin: 6px 0; }
+  .calbox td.ok { color: var(--ok); } .calbox td.warn { color: var(--warn); } .calbox td.bad { color: var(--bad); font-weight: 600; }
+  .calbox pre { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 12.5px; user-select: all; }
+  .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 16px; background: var(--soft); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink2); }
+  .bar b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .pill { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; white-space: nowrap; }
+  .pill.warn { background: var(--warn-soft); border-color: #fcd34d; color: #92400e; }
+  .pill.bad { background: var(--bad-soft); border-color: #fecaca; color: #991b1b; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 14px; padding: 14px 16px 40px; align-items: start; }
+  @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .card h2 { font-size: 15px; margin: 0 0 6px; }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 4px 0 8px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .toggles { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink2); }
+  .toggles label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  #map { width: 100%; display: block; border-radius: 10px; background: #e7e9ee; cursor: crosshair; }
+  .mapfoot { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+  .tabs button { flex: 1; border-radius: 9px; }
+  .tabs button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .tab { display: none; } .tab.active { display: block; }
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+  .kv div { background: var(--soft); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+  .kv span { display: block; font-size: 11.5px; color: var(--muted); }
+  .kv b { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .clock { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .02em; text-align: center; margin: 6px 0 2px; }
+  .clock small { font-size: 16px; color: var(--muted); font-weight: 500; }
+  .clocksub { text-align: center; color: var(--muted); font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+  td.num { font-variant-numeric: tabular-nums; }
+  tr.sel td { background: var(--accent-soft); }
+  .st-khop { color: var(--ok); font-weight: 600; } .st-lech { color: var(--warn); font-weight: 600; }
+  .st-khong_thay { color: var(--bad); font-weight: 600; } .st-mot_phan, .st-chua_quet { color: var(--muted); }
+  .st-extra { color: #a21caf; font-weight: 600; }
+  .events { max-height: 300px; overflow: auto; font-size: 12.5px; border: 1px solid var(--line); border-radius: 10px; }
+  .events div { padding: 3px 8px; border-bottom: 1px solid var(--line); display: flex; gap: 8px; }
+  .events div:last-child { border-bottom: 0; }
+  .events .t { color: var(--muted); font-variant-numeric: tabular-nums; width: 52px; flex: none; text-align: right; }
+  .events .imp { font-weight: 700; } .events .bad { color: var(--bad); } .events .ok { color: var(--ok); } .events .warn { color: var(--warn); }
+  .raw { font: 11.5px ui-monospace, Menlo, monospace; height: 420px; overflow: auto; background: #0f172a; color: #cbd5e1; border-radius: 10px; padding: 8px; white-space: pre; }
+  .progress { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin: 6px 0; }
+  .progress i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+  .err { color: var(--bad); font-weight: 600; }
+  .summary { margin: 6px 0; font-size: 13px; }
+  #toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; padding: 10px 14px; border-radius: 10px; background: #0f172a; color: #fff;
+           box-shadow: 0 6px 20px rgba(0,0,0,.2); opacity: 0; transform: translateY(10px); transition: .2s; pointer-events: none; z-index: 50; }
+  #toast.show { opacity: 1; transform: none; } #toast.bad { background: var(--bad); } #toast.ok { background: var(--ok); }
+  .banner { padding: 10px 16px; background: var(--warn-soft); color: #92400e; border-bottom: 1px solid #fcd34d; }
+</style>
+</head>
+<body>
+<div class="banner" id="banner" hidden></div>
+<header class="top">
+  <div class="brand">Micromouse<span>buổi thi</span></div>
+  <div class="conn"><span class="dot" id="dot"></span><span id="connText">Chưa kết nối</span></div>
+  <button id="btnBle" title="Module BLE MICROMOUSE (kênh FFE0)">Kết nối BLE</button>
+  <button id="btnSerial" title="Dây USB-TTL (Web Serial), 115200">Dây USB</button>
+  <button id="btnLog" title="Phát lại file log (dữ liệu xe gửi), để thử web khi không có xe">Mở log</button>
+  <select id="replaySpeed" title="Tốc độ phát lại log"><option value="1">1×</option><option value="4">4×</option><option value="0" selected>tức thì</option></select>
+  <input type="file" id="logFile" accept=".log,.txt" hidden>
+  <button id="btnSaveLog" title="Tải về mọi dòng đã nhận từ lúc kết nối">Lưu log</button>
+  <div class="spacer"></div>
+  <span class="state" id="stateChip">—</span>
+  <button id="btnReset" title="Dừng xe, đưa xe về trạng thái sẵn sàng từ bất kỳ trạng thái nào và xoá map quét cũ (trên xe và trên web) để chạy lại từ đầu. Giữ hiệu chỉnh gyro, hệ số xe đã học và tốc độ đang chọn.">Reset xe</button>
+  <button class="stop" id="btnStop" title="Tắt động cơ ngay (phím Esc)">DỪNG</button>
+</header>
+<div class="bar">
+  <span class="pill" id="cfgPill">Chế độ: —</span>
+  <span class="pill" id="sysPill">Cảm biến: —</span>
+  <span id="pausedCtl" hidden>
+    <button id="btnKey" title="Chạy tiếp từ vị trí xe tự định vị (giống bấm KEY)">Chạy tiếp</button>
+    <button id="btnKeyLong" title="Chạy tiếp từ vạch xe tự đếm + vị trí trong bảng chỉnh xe (giống giữ KEY)">Chạy tiếp theo bảng</button>
+    <span id="pauseInfo"></span>
+  </span>
+  <button id="btnReady" hidden title="Về trạng thái sẵn sàng để chạy lại">Sẵn sàng lại</button>
+  <button id="btnCal" title="Đặt xe ĐÚNG vị trí xuất phát, để yên rồi bấm: đo lại bias gyro (3 s) và kiểm tra 5 ToF">Hiệu chỉnh</button>
+  <button id="btnCalShow" title="Xem kết quả hiệu chỉnh và hệ số xe đã học">Kết quả hiệu chỉnh</button>
+  <span class="err" id="errText"></span>
+</div>
+
+<div class="calbox" id="calBox" hidden>
+  <div class="row" style="justify-content:space-between;margin:0"><h3>Hiệu chỉnh</h3><button id="btnCalClose">Đóng</button></div>
+  <div id="calBody"></div>
+</div>
+
+<div class="layout">
+  <section class="card">
+    <div class="row" style="justify-content:space-between;margin-top:0">
+      <h2 style="margin:0">Bản đồ sân</h2>
+      <div class="toggles">
+        <label><input type="checkbox" data-layer="grid" checked> lưới quét</label>
+        <label><input type="checkbox" data-layer="std" checked> box chuẩn</label>
+        <label><input type="checkbox" data-layer="meas" checked> box đo được</label>
+        <label><input type="checkbox" data-layer="traj" checked> quỹ đạo</label>
+        <label><input type="checkbox" data-layer="path" checked> đường đi</label>
+        <label><input type="checkbox" data-layer="rays" checked> tia ToF</label>
+        <label><input type="checkbox" data-layer="lines"> vạch chia phần</label>
+      </div>
+    </div>
+    <canvas id="map"></canvas>
+    <div class="mapfoot">
+      <div class="legend">
+        <span><i style="background:#1f2937"></i>vật cản (ToF)</span>
+        <span><i style="background:#cfe3ff"></i>trống</span>
+        <span><i style="border:2px solid #64748b;background:#fff"></i>box chuẩn</span>
+        <span><i style="background:#f59e0b"></i>box đo được</span>
+        <span><i style="background:#2563eb"></i>xe / đường đi</span>
+        <span><i style="background:#16a34a"></i>quỹ đạo theo map đo</span>
+        <span><i style="border:2px dashed #7c3aed;background:#fff"></i>box xe tự sửa</span>
+      </div>
+      <span id="hover">x —, y —</span>
+    </div>
+  </section>
+
+  <aside>
+    <div class="tabs">
+      <button data-tab="t1" class="active">Lượt 1 – Quét map</button>
+      <button data-tab="t2">Lượt 2 – Thi</button>
+      <button data-tab="t3">Nhật ký</button>
+    </div>
+
+    <div class="tab active card" id="t1">
+      <h2>Lượt 1 – Quét map</h2>
+      <p class="hint">Xe tự chạy theo quỹ đạo chính ở tốc độ thấp, gửi số đo ToF và vị trí lên đây. Đặt xe sau vạch xuất phát như lượt thi rồi bấm Chạy.</p>
+      <div class="row">
+        <label>Tốc độ <input type="number" id="vScan" min="0.08" max="0.30" step="0.01" value="0.15"> m/s</label>
+        <button class="primary big" id="btnRun1">Chạy lượt 1</button>
+      </div>
+      <div class="progress"><i id="prog"></i></div>
+      <div class="row" style="justify-content:space-between">
+        <span id="scanInfo">Chưa có dữ liệu quét.</span>
+        <button id="btnMissing" title="Xin xe gửi lại các khung bị rớt khi truyền BLE">Lấy khung thiếu</button>
+      </div>
+      <div class="summary" id="boxSummary"></div>
+      <table>
+        <thead><tr><th>Box</th><th>Chuẩn (x, y)</th><th>Đo được</th><th>Lệch x / y</th><th>Trạng thái</th></tr></thead>
+        <tbody id="boxTable"></tbody>
+      </table>
+      <p class="hint">Vị trí box đo bằng mô hình tia ToF quanh mỗi box chuẩn (±80 mm). "—" = trục đó không đo được (ToF chỉ thấy
+        một mặt box). Vị trí xe lấy từ EKF, mà EKF có dùng map chuẩn để tự sửa, nên lệch nhỏ của một box có thể bị "hút" bớt.</p>
+      <div class="mapsend">
+        <h3 style="margin:10px 0 4px;font-size:14px">Map cho lượt 2</h3>
+        <p id="mapStatus" class="hint">Kết nối xe để biết xe đang dùng map nào.</p>
+        <div class="row" style="margin:4px 0">
+          <button class="primary" id="btnMapSend" title="Gửi vị trí các box đo lệch rõ (>= 15 mm) cho xe; xe lập lại quỹ đạo chính tránh box thật, EKF và bộ lập đường dùng vị trí mới">Gửi map đo được cho xe</button>
+          <button id="btnMapReset" title="Xe về map chuẩn + quỹ đạo lập sẵn">Về map chuẩn</button>
+        </div>
+        <p class="hint">Box thật lệch map chuẩn thì quỹ đạo lập sẵn có thể đi sát / chạm box. Sau lượt quét, gửi map đo được: xe dùng vị trí box thật để định vị, né và <b>lập lại quỹ đạo</b> giữ ngoài biên mềm của box thật nếu đủ chỗ (khe hẹp thì đi giữa khe). Quỹ đạo mới vẽ màu xanh lá. Xe giữ map này tới khi tắt nguồn / bấm Về map chuẩn.</p>
+      </div>
+      <div class="row">
+        <button id="btnPng">Lưu ảnh PNG</button>
+        <button id="btnJson">Lưu JSON</button>
+        <span class="spacer"></span>
+        <button id="btnClear">Xoá map</button>
+      </div>
+    </div>
+
+    <div class="tab card" id="t2">
+      <h2>Lượt 2 – Thi</h2>
+      <div class="row">
+        <label title="Tốc độ tối đa chung (gần box, vào cua)">v_max <input type="number" id="vRace" min="0.20" max="0.75" step="0.05" value="0.60"> m/s</label>
+        <label title="Tốc độ ở đoạn thoáng (thân xe cách box xa, M0 thấy phía trước trống đủ quãng phanh). Bằng v_max = tắt">đoạn thoáng <input type="number" id="vFast" min="0.20" max="0.80" step="0.05" value="0.80"> m/s</label>
+        <button id="btnSel2" title="Chỉ chọn chế độ thi + v_max, chưa chạy: sau đó bấm KEY trên xe khi có hiệu lệnh">Chọn chế độ</button>
+        <button class="primary big" id="btnRun2">Chạy lượt 2</button>
+      </div>
+      <div class="row">
+        <label title="Bật: trong lượt 2 xe vẫn gửi trạng thái / sự kiện về web (để kiểm thử). Tắt: lượt 2 xe không gửi gì, dành hết CPU cho chạy (thi thật). Lệnh dừng / reset từ web vẫn dùng được."><input type="checkbox" id="tx2"> Gửi dữ liệu trong lượt 2 (kiểm thử)</label>
+        <span class="hint" id="tx2Info"></span>
+      </div>
+      <p class="hint" id="raceHint">Luật yêu cầu bấm nút trên xe: bấm <b>Chọn chế độ</b> trước (xe xác nhận ở thanh trên), rồi bấm <b>KEY trên xe</b> khi có hiệu lệnh. "Chạy lượt 2" = chọn chế độ + chạy luôn từ web.</p>
+      <div class="clock" id="clock">0.00<small> s</small></div>
+      <div class="clocksub" id="clockSub">thời gian từ lúc bắt đầu</div>
+      <div class="kv">
+        <div><span>Vạch đã qua</span><b id="kvLine">0 / 24</b></div>
+        <div><span>Vận tốc đặt</span><b id="kvV">0.00</b></div>
+        <div><span>Ước tính</span><b id="kvEst">—</b></div>
+        <div><span>Tuyến</span><b id="kvRoute">—</b></div>
+      </div>
+      <div class="events" id="events"></div>
+    </div>
+
+    <div class="tab card" id="t3">
+      <h2>Nhật ký</h2>
+      <p class="hint">Các dòng nhận từ xe (dòng "&gt;" là lệnh web gửi). Khung quét SC và trạng thái NS bị ẩn bớt.</p>
+      <div class="raw" id="raw"></div>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+
+<script src="map.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const STATE = ['SẴN SÀNG', 'ĐANG CHẠY', 'CHỈNH XE', 'VỀ ĐÍCH', 'KẸT', 'ĐẾM NGƯỢC', 'HIỆU CHỈNH'];
+const STATE_CLS = ['', 'run', 'pause', 'fin', 'stuck', 'arm', 'arm'];
+const N_LINES = 24;
+const STORE_KEY = 'raceweb.scan.v1';
+
+const S = {
+  course: null, cfg: null, ns: null, nsAt: 0, sys: null,
+  frames: new Map(), scanN: 0, analysis: null, dirty: false, analyzing: null,
+  path: [], car: null, rays: null, events: [], round: null, tStart: null, tCross: null, tFinish: null,
+  selBox: null, cal: null, map: null, tr: [], tb: [], expectTr: false, fixes: {},
+};
+const TX2_KEY = 'raceweb.tx2'; // ô "gửi dữ liệu trong lượt 2" (nhớ giữa các lần mở web)
+
+function toast(msg, kind = '') {
+  const t = $('toast'); t.textContent = msg; t.className = 'show ' + kind;
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.className = ''; }, 3500);
+}
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} },
+};
+function download(name, data, type) {
+  const a = document.createElement('a');
+  a.href = typeof data === 'string' && data.startsWith('data:') ? data : URL.createObjectURL(new Blob([data], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+/* ============================ kết nối (BLE / dây) ============================ */
+const link = { kind: null, connected: false, dev: null, chr: null, port: null, writer: null, reader: null,
+               tx: Promise.resolve(), rxBuf: '', lastRx: 0, t0: 0, rec: [] };
+const te = new TextEncoder(), td = new TextDecoder();
+const BLE_SVC = 0xffe0, BLE_CHR = 0xffe1, BLE_CHUNK = 20;
+if (!('bluetooth' in navigator)) $('btnBle').disabled = true;
+if (!('serial' in navigator)) $('btnSerial').disabled = true;
+if (!('bluetooth' in navigator) && !('serial' in navigator)) {
+  $('banner').hidden = false;
+  $('banner').innerHTML = '⚠️ Trình duyệt này không có Web Bluetooth / Web Serial. Mở trang bằng <b>Google Chrome</b> hoặc <b>Microsoft Edge</b> (vẫn dùng được nút Mở log).';
+}
+
+function feed(text) {
+  link.rxBuf += text;
+  let i;
+  while ((i = link.rxBuf.indexOf('\n')) >= 0) {
+    const l = link.rxBuf.slice(0, i).trim(); link.rxBuf = link.rxBuf.slice(i + 1);
+    if (l) { link.rec.push('@' + (Date.now() - link.t0) + ' ' + l); handle(l); }
+  }
+  if (link.rxBuf.length > 4000) link.rxBuf = '';
+}
+function onConnected(kind) {
+  Object.assign(link, { kind, connected: true, rxBuf: '', t0: Date.now(), rec: [], tx: Promise.resolve() });
+  ui(); setTimeout(() => { send('info'); send('tx2 ' + ($('tx2').checked ? 1 : 0)); }, 300);
+}
+async function connectBle() {
+  if (link.connected) return disconnect();
+  let dev;
+  try {
+    dev = await navigator.bluetooth.requestDevice({
+      filters: ['MICRO', 'HC', 'BT', 'JDY', 'HM', 'MLT'].map(namePrefix => ({ namePrefix })), optionalServices: [BLE_SVC] });
+    toast('Đang kết nối BLE với ' + (dev.name || 'module') + '…');
+    const chr = await (await (await dev.gatt.connect()).getPrimaryService(BLE_SVC)).getCharacteristic(BLE_CHR);
+    chr.addEventListener('characteristicvaluechanged', e => { link.lastRx = Date.now(); feed(td.decode(e.target.value, { stream: true })); });
+    await chr.startNotifications();
+    dev.addEventListener('gattserverdisconnected', onBleGone);
+    link.dev = dev; link.chr = chr;
+  } catch (e) {
+    if (e.name !== 'NotFoundError') toast('Không kết nối được BLE: ' + e.message, 'bad');
+    try { dev?.gatt.disconnect(); } catch {}
+    return;
+  }
+  onConnected('ble');
+}
+function onBleGone() { if (link.connected && link.kind === 'ble') { link.connected = false; ui(); toast('Mất kết nối BLE với xe', 'bad'); } }
+async function connectSerial() {
+  if (link.connected) return disconnect();
+  try { link.port = await navigator.serial.requestPort(); await link.port.open({ baudRate: 115200 }); }
+  catch (e) { if (!/No port selected/.test(e.message)) toast('Không mở được cổng: ' + e.message, 'bad'); return; }
+  link.writer = link.port.writable.getWriter();
+  onConnected('serial');
+  (async () => {
+    while (link.port?.readable && link.connected && link.kind === 'serial') {
+      link.reader = link.port.readable.getReader();
+      try { for (;;) { const { value, done } = await link.reader.read(); if (done) break; link.lastRx = Date.now(); feed(td.decode(value, { stream: true })); } }
+      catch (e) { break; } finally { link.reader.releaseLock(); }
+    }
+    if (link.connected && link.kind === 'serial') { link.connected = false; ui(); toast('Mất kết nối dây với xe', 'bad'); }
+  })();
+}
+async function disconnect() {
+  link.connected = false;
+  if (link.kind === 'ble') { try { link.dev.removeEventListener('gattserverdisconnected', onBleGone); link.dev.gatt.disconnect(); } catch {} }
+  else if (link.kind === 'serial') { try { await link.reader?.cancel(); } catch {} try { link.writer?.releaseLock(); await link.port.close(); } catch {} }
+  link.kind = null; ui();
+}
+function send(cmd) {
+  if (!link.connected) { toast('Chưa kết nối với xe', 'bad'); return Promise.resolve(); }
+  rawLog('> ' + cmd);
+  link.rec.push('@' + (Date.now() - link.t0) + ' > ' + cmd);
+  const bytes = te.encode(cmd + '\n');
+  if (link.kind === 'ble') {
+    link.tx = link.tx.then(async () => {
+      for (let i = 0; i < bytes.length && link.connected; i += BLE_CHUNK) {
+        const part = bytes.slice(i, i + BLE_CHUNK);
+        if (link.chr.properties.writeWithoutResponse) await link.chr.writeValueWithoutResponse(part);
+        else await link.chr.writeValueWithResponse(part);
+      }
+    }).catch(e => toast('Lỗi gửi BLE: ' + e.message, 'bad'));
+    return link.tx;
+  }
+  return link.writer.write(bytes).catch(e => toast('Lỗi gửi: ' + e.message, 'bad'));
+}
+setInterval(() => {
+  const alive = link.connected && Date.now() - link.lastRx < 1500;
+  $('dot').className = 'dot ' + (alive ? 'on' : link.connected ? 'wait' : '');
+  $('connText').textContent = link.connected ? (alive ? `Đã kết nối (${link.kind === 'ble' ? 'BLE' : 'dây'})` : 'Đã kết nối, xe chưa trả lời')
+    : replay.active ? 'Đang phát lại log' : 'Chưa kết nối';
+}, 500);
+
+/* Chờ một dòng từ xe thoả điều kiện */
+const waiters = [];
+function waitFor(type, pred, ms) {
+  return new Promise(resolve => {
+    const w = { type, pred, resolve };
+    w.t = setTimeout(() => { waiters.splice(waiters.indexOf(w), 1); resolve(null); }, ms);
+    waiters.push(w);
+  });
+}
+
+/* ============================ xử lý dòng nhận ============================ */
+const RAW_MAX = 400, rawLines = [];
+function rawLog(l) {
+  rawLines.push(l); if (rawLines.length > RAW_MAX) rawLines.splice(0, rawLines.length - RAW_MAX);
+  rawLog.dirty = true;
+}
+let rawSkip = 0;
+function handle(l) {
+  const p = l.split(',');
+  const type = p[0];
+  if (type === 'SC' || type === 'NS') { if (++rawSkip % 10 === 0) rawLog(l); } else rawLog(l);
+  for (const w of [...waiters]) if (w.type === type && w.pred(p)) { clearTimeout(w.t); waiters.splice(waiters.indexOf(w), 1); w.resolve(p); }
+  switch (type) {
+    case 'CFG': onCfg(p); break;
+    case 'NS': onNs(p); break;
+    case 'EV': onEv(p); break;
+    case 'SC': onSc(p); break;
+    case 'SCN': S.scanN = +p[1] || 0; ui(); if (link.connected) fetchMissing(); break;
+    case 'SYS': onSys(p); break;
+    case 'CALT': if (S.cal) S.cal.tof[+p[1]] = { n: +p[2], oor: +p[3], mean: +p[4], sd: +p[5], exp: +p[6] }; break;
+    case 'CAL': onCal(p); break;
+    case 'MAP': onMap(p); break;
+    case 'TR': S.tr[+p[1]] = [+p[2], +p[3]]; drawSoon(); break;
+    case 'TRN': S.expectTr = false; drawSoon(); break;
+    case 'TB': S.tb[+p[1]] = [+p[2], +p[3]]; drawSoon(); break;
+    case 'TBN': drawSoon(); break;
+    case 'ERR': $('errText').textContent = 'Xe báo lỗi: ' + p.slice(1).join(' '); setTimeout(() => { $('errText').textContent = ''; }, 6000); break;
+    case 'INIT': toast('Xe khởi động: ' + p.slice(1).join(' ')); break;
+  }
+}
+function onCfg(p) {
+  S.cfg = { mode: p[1], vScan: +p[2], vRace: +p[3], vLimit: +p[4], tEst: +p[5],
+            vFast: p[6] !== undefined ? +p[6] : null, vFastMax: p[7] !== undefined ? +p[7] : null,
+            circ: p[8] !== undefined ? +p[8] : null, gscale: p[9] !== undefined ? +p[9] : null,
+            tx2: p[10] !== undefined ? +p[10] : null };
+  // xe khởi động lại / vừa kết nối: đồng bộ ô "gửi dữ liệu trong lượt 2" của web sang xe
+  const want = $('tx2').checked ? 1 : 0;
+  if (S.cfg.tx2 !== null && S.cfg.tx2 !== want && link.connected && !replay.active) send('tx2 ' + want);
+  const v = $('vRace'), vf = $('vFast');
+  v.max = S.cfg.vLimit.toFixed(2);
+  if (S.cfg.vFastMax) vf.max = S.cfg.vFastMax.toFixed(2);
+  if (!onCfg.seeded) {
+    onCfg.seeded = true; $('vScan').value = S.cfg.vScan.toFixed(2); v.value = S.cfg.vRace.toFixed(2);
+    if (S.cfg.vFast) vf.value = S.cfg.vFast.toFixed(2);
+  }
+  ui();
+}
+/* ---------- map đo được cho lượt 2 ---------- */
+const MAP_MIN_SHIFT = 15; // mm: chỉ gửi box đo lệch rõ (box không lệch: vị trí chuẩn chính xác hơn số đo)
+function onMap(p) {
+  const v = p.slice(1).map(Number);
+  S.map = { result: v[0], moved: v[1], custom: v[2], clear: v[3], wall: v[4], old: v[5], dev: v[6], t: v[7],
+            backup: v[8] === undefined || isNaN(v[8]) ? 1 : v[8] };
+  if (!S.map.moved) S.fixes = {}; // về map chuẩn
+  S.tr = []; S.tb = [];
+  // quỹ đạo chính lập lại / quỹ đạo phụ lập lại theo map đo được: xin xe gửi (TR, TB)
+  if ((S.map.custom || S.map.moved) && !S.expectTr && link.connected && !replay.active) { S.expectTr = true; send('traj'); }
+  ui(); drawSoon();
+}
+function mapMoves() {
+  const out = [];
+  for (const r of S.analysis?.rows || []) {
+    if (!(r.status === 'khop' || r.status === 'lech') || r.edge || (r.dx == null && r.dy == null)) continue;
+    const mx = r.x + (r.dx ?? 0), my = r.y + (r.dy ?? 0);
+    if (Math.hypot(mx - r.x, my - r.y) >= MAP_MIN_SHIFT) out.push({ id: r.id, x: mx, y: my, d: Math.hypot(mx - r.x, my - r.y) });
+  }
+  return out;
+}
+async function sendMap() {
+  const moves = mapMoves();
+  const list = moves.map(m => `box ${m.id} lệch ${m.d.toFixed(0)} mm`).join(', ');
+  if (!confirm(moves.length ? `Gửi ${moves.length} box đo lệch rõ cho xe (${list}) và lập lại quỹ đạo?`
+                            : 'Không có box nào lệch rõ (>= 15 mm): xe sẽ dùng map chuẩn. Tiếp tục?')) return;
+  S.expectTr = true;
+  send('mapreset');
+  if (!await waitFor('MAP', () => true, 5000)) return toast('Xe không trả lời (mapreset)', 'bad');
+  if (!moves.length) return toast('Xe dùng map chuẩn', 'ok');
+  for (const m of moves) { send(`box ${m.id} ${m.x.toFixed(1)} ${m.y.toFixed(1)}`); await new Promise(r => setTimeout(r, 80)); }
+  S.expectTr = true;
+  toast('Xe đang lập lại quỹ đạo…');
+  send('replan');
+  const r = await waitFor('MAP', p => +p[1] !== -1, 20000);
+  if (!r) return toast('Xe không trả lời (replan)', 'bad');
+  const m = S.map;
+  toast(m.result === 1 ? `Đã lập lại quỹ đạo: khoảng trống tới box ${m.clear.toFixed(0)} mm` :
+        m.result === 2 ? `Khe giữa box thật hẹp: khoảng trống chỉ ${m.clear.toFixed(0)} mm (< 25) – xem ghi chú` :
+        'Không lập lại được quỹ đạo – xe giữ quỹ đạo cũ', m.result === 1 ? 'ok' : 'bad');
+}
+function mapStatusHtml() {
+  const m = S.map;
+  if (!m) return 'Kết nối xe để biết xe đang dùng map nào.';
+  if (!m.moved && !m.custom) return `Xe đang dùng <b>map chuẩn</b> + quỹ đạo lập sẵn (khoảng trống tới box ${m.clear.toFixed(0)} mm).`;
+  let h = `Xe đang dùng <b>map đo được</b>: ${m.moved} box dời. Quỹ đạo ${m.custom ? 'lập lại' : 'lập sẵn'}: ` +
+          `khoảng trống tới box <b>${m.clear.toFixed(0)} mm</b>` +
+          (m.custom ? ` (quỹ đạo lập sẵn theo box thật: ${m.old.toFixed(0)} mm), lệch tối đa ${m.dev.toFixed(0)} mm` : '') +
+          `, ước tính ${m.t.toFixed(2)} s.`;
+  if (m.result === 2) h += ' <span class="err">Khe giữa box thật hẹp: chưa đạt biên cứng 25 mm – xe đi giữa khe; nên chạy chậm hơn / kiểm tra lại box đó trên sân.</span>';
+  if (m.result === 0) h += ' <span class="err">Không lập lại được quỹ đạo – xe giữ quỹ đạo cũ.</span>';
+  h += m.backup ? ' Quỹ đạo phụ đã lập lại theo map đo được.'
+                : ' <span class="err">Quỹ đạo phụ không đủ khoảng trống với map này – xe không đổi tuyến, chỉ né / cứu trên quỹ đạo chính.</span>';
+  return h;
+}
+
+/* ---------- hiệu chỉnh tại vạch xuất phát ---------- */
+const CAL_WHY = ['', 'xe không đứng yên đủ lâu (bị chạm / đang bị cầm)', 'không có MPU', 'đã huỷ'];
+function onCal(p) {
+  const res = +p[1];
+  if (!S.cal) S.cal = { tof: [] };
+  Object.assign(S.cal, { done: true, res, n: +p[2], old: +p[3], bias: +p[4], noise: +p[5], at: new Date() });
+  if (S.ns && S.ns.state === 6) S.ns.state = S.preCal ?? 0;
+  if (res === 1 || res === 3) toast('Hiệu chỉnh không xong: ' + CAL_WHY[res], 'bad');
+  else toast('Hiệu chỉnh xong – xem kết quả', calVerdict().bad ? 'bad' : 'ok');
+  $('calBox').hidden = false; renderCal(); ui();
+}
+function tofRows() {
+  const C = S.cal, names = S.course?.tof.names || ['L90', 'L45', 'M0', 'R45', 'R90'];
+  return [0, 1, 2, 3, 4].map(i => {
+    const t = C.tof[i] || { n: 0, oor: 0, mean: -1, sd: 0, exp: -1 };
+    let cls = 'ok', txt;
+    if (!t.n && !t.oor) { cls = 'bad'; txt = 'KHÔNG CÓ SỐ ĐO – kiểm tra dây / cảm biến'; }
+    else if (t.exp < 0) txt = t.n > t.oor ? `map không có box trong tầm; xe thấy vật ở ${t.mean.toFixed(0)} mm (vật ngoài sân, bình thường)` : 'ngoài tầm, đúng như map';
+    else if (!t.n) { cls = 'bad'; txt = 'ngoài tầm nhưng map có box – xe đặt lệch hoặc cảm biến hỏng'; }
+    else {
+      const d = t.mean - t.exp;
+      cls = Math.abs(d) <= 25 ? 'ok' : Math.abs(d) <= 50 ? 'warn' : 'bad';
+      txt = `lệch ${d > 0 ? '+' : ''}${d.toFixed(0)} mm` + (cls === 'ok' ? ' – tốt' : ' – kiểm tra vị trí đặt xe' + (cls === 'bad' ? ' / hiệu chuẩn ToF (web test)' : ''));
+    }
+    if (t.n && t.sd > 8 && cls === 'ok') { cls = 'warn'; txt += `; nhiễu cao (${t.sd.toFixed(1)} mm)`; }
+    return { name: names[i], t, cls, txt };
+  });
+}
+function calVerdict() {
+  const C = S.cal;
+  if (!C || !C.done || C.res === 1 || C.res === 3) return { bad: true };
+  return { bad: tofRows().some(r => r.cls === 'bad') || (C.res === 0 && C.noise > 0.5) };
+}
+/* hệ số EKF học được khi chạy (dòng SYS) -> đề xuất thông số mới cho robot_config.h */
+function learned() {
+  const y = S.sys, c = S.cfg;
+  if (!y || y.odoK == null) return null;
+  const sig = (k, sd) => sd < 0.012 && Math.abs(k - 1) > Math.max(0.008, 2 * sd);
+  return { odoK: y.odoK, gyroK: y.gyroK, odoSd: y.odoSd, gyroSd: y.gyroSd,
+           circ: c?.circ ? c.circ * y.odoK : null, gscale: c?.gscale ? c.gscale * y.gyroK : null,
+           odoSig: sig(y.odoK, y.odoSd), gyroSig: sig(y.gyroK, y.gyroSd), learnedYet: y.odoSd < 0.03 };
+}
+function renderCal() {
+  const C = S.cal, L = learned();
+  let h = '';
+  if (C && !C.done) h += '<p>Đang hiệu chỉnh… để xe đứng yên ở vị trí xuất phát (~3 s sau khi xe yên).</p>';
+  if (C && C.done && (C.res === 1 || C.res === 3)) h += `<p class="err">Hiệu chỉnh không xong: ${CAL_WHY[C.res]}. Không có gì bị thay đổi.</p>`;
+  if (C && C.done && (C.res === 0 || C.res === 2)) {
+    h += `<p class="hint">Lúc ${C.at.toLocaleTimeString()} · xe ở vị trí xuất phát</p>`;
+    if (C.res === 0) {
+      const g = C.noise > 0.5 ? 'bad' : C.noise > 0.25 ? 'warn' : 'ok';
+      h += `<p><b>MPU</b>: bias gyro z ${C.old.toFixed(3)} → <b>${C.bias.toFixed(3)}</b> °/s (đã áp dụng, ${C.n} mẫu), ` +
+           `nhiễu <span class="${g}">${C.noise.toFixed(3)} °/s</span>${g === 'ok' ? '' : ' – cao: xe bị rung / MPU lỏng'}</p>`;
+    } else h += '<p class="err"><b>MPU</b>: không có MPU</p>';
+    h += '<table><thead><tr><th>ToF</th><th>Mong đợi (map)</th><th>Đo được</th><th>Nhiễu</th><th>Đánh giá</th></tr></thead><tbody>';
+    for (const r of tofRows()) {
+      const t = r.t;
+      h += `<tr><td><b>${r.name}</b></td><td>${t.exp < 0 ? '—' : t.exp.toFixed(0) + ' mm'}</td>` +
+           `<td>${t.n ? t.mean.toFixed(0) + ' mm' : 'ngoài tầm'}${t.n && t.oor ? ` (${t.oor} lần ngoài tầm)` : ''}</td>` +
+           `<td>${t.n > 1 ? t.sd.toFixed(1) + ' mm' : '—'}</td><td class="${r.cls}">${r.txt}</td></tr>`;
+    }
+    h += '</tbody></table><p class="hint">Từ vạch xuất phát ToF chỉ thấy MÉP box (L45 box 1, M0 box 3, R45 box 2; L90 / R90 không thấy box nào), nên bảng này dùng để kiểm tra cảm biến và chỗ đặt xe; hệ số ToF hiệu chuẩn bằng web test.</p>';
+  }
+  if (L) {
+    h += '<h3 style="margin-top:10px">Hệ số xe EKF tự học khi chạy</h3>';
+    if (!L.learnedYet) h += '<p class="hint">Chưa đủ dữ liệu: chạy một lượt (quét map là đủ), xe tự học và giữ hệ số cho lượt sau (tới khi tắt nguồn).</p>';
+    else {
+      h += `<p>Quãng đường ×<b>${L.odoK.toFixed(4)}</b> (±${(100 * L.odoSd).toFixed(1)} %) · gyro ×<b>${L.gyroK.toFixed(4)}</b> (±${(100 * L.gyroSd).toFixed(1)} %)</p>`;
+      const lines = [];
+      if (L.odoSig) lines.push(L.circ ? `#define WHEEL_CIRC_MM ${L.circ.toFixed(2)}f /* đang ${S.cfg.circ.toFixed(2)} */`
+                                      : `/* WHEEL_CIRC_MM: nhân giá trị đang khai báo với ${L.odoK.toFixed(4)} */`);
+      if (L.gyroSig) lines.push(L.gscale ? `#define GYRO_SCALE ${L.gscale.toFixed(5)}f /* đang ${S.cfg.gscale.toFixed(5)} */`
+                                         : `/* GYRO_SCALE: nhân giá trị đang khai báo với ${L.gyroK.toFixed(4)} */`);
+      h += lines.length
+        ? `<p>Thông số khai báo lệch rõ so với xe thật. Nên sửa trong <code>lib/common/robot_config.h</code> rồi nạp lại (xe vẫn tự bù khi chạy, nhưng khai báo đúng thì chính xác ngay từ đầu):</p><pre>${lines.join('\n')}</pre>`
+        : '<p class="ok">Khớp thông số khai báo (trong sai số).</p>';
+    }
+  }
+  $('calBody').innerHTML = h || '<p class="hint">Chưa hiệu chỉnh. Đặt xe đúng vị trí xuất phát, để yên rồi bấm <b>Hiệu chỉnh</b>.</p>';
+}
+function onNs(p) {
+  const v = p.slice(1).map(Number);
+  S.ns = { t: v[0], state: v[1], mode: v[2], x: v[3], y: v[4], th: v[5] * Math.PI / 180, v: v[6], idx: v[7], line: v[8],
+           sigma: v[9], brake: v[10], rec: v[11], run: v[14], cd: v[15] || 0, route: v[16] || 0 };
+  S.nsAt = performance.now();
+  // lượt quét: đường đi lấy từ khung quét (theo số thứ tự), không trộn với NS (khung có thể tới trễ / gửi lại)
+  if (S.ns.state === 1 || S.ns.state === 2) setCar(S.ns.x, S.ns.y, S.ns.th, S.ns.state === 1 && !S.ns.run);
+  else S.car = { x: S.ns.x, y: S.ns.y, th: S.ns.th };
+  ui(); drawSoon();
+}
+function setCar(x, y, th, addPath) {
+  S.car = { x, y, th };
+  const lp = S.path[S.path.length - 1];
+  if (addPath && (!lp || Math.hypot(lp[0] - x, lp[1] - y) > 8)) S.path.push([x, y]);
+}
+const EV_TXT = {
+  START: e => [`Bắt đầu ${+e.a === 1 ? 'lượt quét' : 'lượt thi'} (v ${(+e.b).toFixed(2)} m/s, ước tính ${(+e.c).toFixed(1)} s)`, 'imp'],
+  LINE: e => [`Qua vạch ${+e.a}`, ''], BOX_NEW: e => [`Thấy box lạ tại (${(+e.a).toFixed(0)}, ${(+e.b).toFixed(0)})`, 'warn'],
+  BOX_UPDATE: e => [`Cập nhật box lạ (${(+e.a).toFixed(0)}, ${(+e.b).toFixed(0)})`, ''],
+  DETOUR: () => ['Né box: chuyển sang nhánh né', 'warn'], DETOUR_LATE: () => ['Nhánh né tới muộn, lập lại', 'warn'],
+  DETOUR_FAIL: () => ['Không né được khi đi tiến', 'bad'], NO_DETOUR: () => ['Box không cắt quỹ đạo, không cần né', ''],
+  BRAKE: e => [`Phanh khẩn cấp (${{1: 'L45', 3: 'R45'}[+e.b] || 'M0'} ${(+e.a).toFixed(0)} mm)`, 'bad'], BRAKE_CLEAR: () => ['Hết phanh, chạy tiếp', ''],
+  HALT: () => ['Dừng để lập quỹ đạo cứu', 'warn'], RECOVERY: e => [`Quỹ đạo cứu (${+e.a} đoạn)`, 'warn'],
+  RECOVERY_FAIL: () => ['Lập quỹ đạo cứu hỏng', 'bad'], REJOIN: () => ['Đã về lại quỹ đạo', 'ok'],
+  PAUSE: e => [`Dừng để chỉnh xe (vạch ${+e.a})`, 'imp warn'],
+  RESUME: e => [`Chạy tiếp từ vạch ${+e.a}${+e.b ? ' (tự định vị)' : ' (theo bảng)'}`, 'imp'],
+  FINISH: e => [`VỀ ĐÍCH – ${(+e.a).toFixed(2)} s`, 'imp ok'], STUCK: () => ['KẸT – xe dừng hẳn', 'imp bad'],
+  CROSS_FINISH: e => [`Cả xe qua vạch đích – ${(+e.a).toFixed(2)} s`, 'imp ok'],
+  ARM: e => [`Đếm ngược ${(+e.a).toFixed(1)} s: rút tay ra, để xe đứng yên (KEY / DỪNG = huỷ)`, 'warn'],
+  ARM_CANCEL: e => [+e.a === 2 ? 'Huỷ đếm ngược: xe không đứng yên (đang bị cầm?)' : 'Huỷ đếm ngược', 'bad'],
+  CAL_START: () => ['Hiệu chỉnh: để xe đứng yên ở vị trí xuất phát', 'warn'],
+  RESET: () => ['Reset xe: về sẵn sàng, map cũ đã xoá – đặt xe về vị trí xuất phát', 'imp warn'],
+  MAPFIX: e => [`Box ${+e.a} đặt lệch map: xe tự sửa vị trí thành (${(+e.b).toFixed(0)}, ${(+e.c).toFixed(0)}), né nếu cần`, 'warn'],
+  BOX_FAR: e => [`Thấy box lạ từ xa, khoảng (${(+e.a).toFixed(0)}, ${(+e.b).toFixed(0)})`, 'warn'],
+  BACKUP: e => [`Box chắn quỹ đạo chính: đổi sang QUỸ ĐẠO PHỤ (${['ghép sẵn trước điểm tách', 'nối bằng A*', 'qua quỹ đạo cứu'][+e.c] || ''})`, 'imp warn'],
+  FAST: () => ['Đường còn lại không vướng box: chạy nhanh (v đoạn thoáng)', 'ok'],
+  BRAKE_RCV: e => [`Sau phanh khẩn cấp: ${+e.a > 0 ? `lùi ${(+e.a).toFixed(0)} mm theo đường vừa đi, rồi ` : ''}${+e.b ? 'vào QUỸ ĐẠO PHỤ' : 'về quỹ đạo đang đi'} (vật cản: ${['box tĩnh', 'suy từ số đo M0', 'box đã thấy'][+e.c] || '?'})`, 'imp warn'],
+};
+function onEv(p) {
+  const e = { ms: +p[1], name: p[2], a: p[3], b: p[4], c: p[5] };
+  if (e.name === 'START') {
+    S.round = +e.a === 1 ? 'scan' : 'race';
+    S.tStart = performance.now(); S.tCross = S.tFinish = null; S.path = []; S.events = [];
+    if (S.round === 'scan') { S.frames.clear(); S.scanN = 0; S.analysis = null; store.del(STORE_KEY); }
+    showTab(S.round === 'scan' ? 't1' : 't2');
+  }
+  if (e.name === 'CROSS_FINISH') S.tCross = +e.a;
+  if (e.name === 'FINISH') S.tFinish = +e.a;
+  // trạng thái đổi ngay theo sự kiện (dòng NS kế tiếp có thể tới chậm hoặc bị rớt)
+  const ST_OF = { FINISH: 3, STUCK: 4, PAUSE: 2, RESUME: 1, START: 1, ARM: 5, CAL_START: 6, RESET: 0 };
+  if (e.name === 'RESET' && S.frames.size) clearMap(true); // reset từ nơi khác (tab khác / log phát lại)
+  if (e.name === 'MAPFIX') S.fixes[+e.a] = [+e.b, +e.c];
+  if (S.ns && e.name === 'BACKUP') S.ns.route = 1;
+  if (S.ns && (e.name === 'START' || e.name === 'RESET')) S.ns.route = 0;
+  if (e.name === 'CAL_START') { S.cal = { tof: [], done: false }; S.preCal = S.ns ? S.ns.state : 0; $('calBox').hidden = false; renderCal(); }
+  if (S.ns && e.name === 'ARM') { S.preArm = S.ns.state; S.ns.cd = +e.a * 1000; }
+  if (S.ns && e.name === 'ARM_CANCEL' && S.ns.state === 5) S.ns.state = S.preArm ?? 0;
+  if (S.ns && e.name in ST_OF) S.ns.state = ST_OF[e.name];
+  const f = EV_TXT[e.name];
+  if (f && e.name !== 'BOX_UPDATE') { const [txt, cls] = f(e); S.events.push({ t: e.ms / 1000, txt, cls }); renderEvents(); }
+  ui();
+}
+function onSc(p) {
+  const f = RaceMap.parseSC(p);
+  if (!f) return;
+  const isNew = !S.frames.has(f.seq);
+  S.frames.set(f.seq, f);
+  const last = Math.max(...S.frames.keys());
+  if (f.seq === last) {
+    setCar(f.x, f.y, f.th, true);
+    S.rays = f;
+  } else if (isNew) { // khung tới trễ / được gửi lại: dựng lại đường đi theo thứ tự (không nối thẳng qua chỗ thiếu)
+    S.path = [...S.frames.values()].sort((a, b) => a.seq - b.seq).map(q => [q.x, q.y]);
+  }
+  if (isNew) { S.dirty = true; scheduleAnalyze(); }
+  ui(); drawSoon();
+}
+function onSys(p) {
+  S.sys = { isr: +p[1], tofIsr: +p[2], tofRec: +p[3], imuRec: +p[4], stale: parseInt(p[5], 16) || 0, ramFree: p[6] !== undefined ? +p[6] : null,
+            odoK: p[7] !== undefined ? +p[7] : null, gyroK: p[8] !== undefined ? +p[8] : null,
+            odoSd: p[9] !== undefined ? +p[9] : 1, gyroSd: p[10] !== undefined ? +p[10] : 1 };
+  if (!$('calBox').hidden) renderCal();
+  ui();
+}
+
+/* ============================ phân tích map ============================ */
+function scheduleAnalyze(delay) {
+  if (S.analyzing) return;
+  const running = S.ns && S.ns.state === 1;
+  S.analyzing = setTimeout(() => {
+    S.analyzing = null;
+    if (!S.dirty || !S.course) return;
+    S.dirty = false;
+    S.analysis = RaceMap.analyze(S.course, [...S.frames.values()]);
+    gridImg = null;
+    store.set(STORE_KEY, { frames: [...S.frames.values()], scanN: S.scanN, at: Date.now() });
+    renderTable(); drawSoon();
+  }, delay ?? (running ? 1500 : 300));
+}
+function missingRanges() {
+  const n = Math.max(S.scanN, S.frames.size ? Math.max(...S.frames.keys()) + 1 : 0);
+  const out = [];
+  for (let i = 0; i < n; i++) if (!S.frames.has(i)) {
+    let j = i; while (j + 1 < n && !S.frames.has(j + 1)) j++;
+    out.push([i, j]); i = j;
+  }
+  return out;
+}
+async function fetchMissing() {
+  if (fetchMissing.busy || !link.connected) return;
+  fetchMissing.busy = true;
+  try {
+    for (let pass = 0; pass < 3; pass++) {
+      const R = missingRanges();
+      if (!R.length) break;
+      for (const [a, b] of R) {
+        await send(`get ${a} ${b}`);
+        const t0 = Date.now(), lim = (b - a + 1) * 70 + 1500;
+        while (Date.now() - t0 < lim) {
+          let ok = true; for (let i = a; i <= b; i++) if (!S.frames.has(i)) { ok = false; break; }
+          if (ok) break;
+          await new Promise(r => setTimeout(r, 100));
+        }
+      }
+    }
+    const left = missingRanges().reduce((s, [a, b]) => s + b - a + 1, 0);
+    toast(left ? `Còn thiếu ${left} khung (thử lại "Lấy khung thiếu")` : 'Đã đủ khung quét', left ? 'bad' : 'ok');
+  } finally { fetchMissing.busy = false; ui(); }
+}
+
+/* ============================ lệnh chạy ============================ */
+async function runRound(kind, go = true) {
+  const v = +(kind === 'scan' ? $('vScan') : $('vRace')).value;
+  if (!(v > 0)) return toast('Nhập tốc độ hợp lệ', 'bad');
+  if (S.ns && S.ns.state !== 0) return toast('Xe chưa ở trạng thái sẵn sàng', 'bad');
+  const vf = Math.max(v, +$('vFast').value || v);
+  send(kind === 'race' ? `race ${v.toFixed(2)} ${vf.toFixed(2)}` : `scan ${v.toFixed(2)}`);
+  const r = await waitFor('CFG', p => p[1] === kind && Math.abs(+p[kind === 'scan' ? 2 : 3] - v) < 0.006 &&
+    (kind === 'scan' || p[6] === undefined || Math.abs(+p[6] - Math.min(vf, +p[7] || vf)) < 0.006), 2500);
+  if (!r) return toast(`Xe không xác nhận chế độ ${kind === 'scan' ? 'quét' : 'thi'} (xem lỗi / tốc độ cho phép)`, 'bad');
+  if (go) send('go');
+  else toast(`Đã chọn ${kind === 'scan' ? 'lượt quét' : 'lượt thi'} ${v.toFixed(2)} m/s – bấm KEY trên xe để chạy`, 'ok');
+}
+function stopNow() { if (link.connected) send('stop'); }
+
+/* ============================ phát lại log ============================ */
+const replay = { active: false, timer: null };
+async function playLog(text) {
+  clearTimeout(replay.timer);
+  const items = [];
+  for (const ln of text.split(/\r?\n/)) {
+    const m = ln.match(/^@(\d+)\s(.*)$/);
+    const l = (m ? m[2] : ln).trim();
+    if (l && !l.startsWith('>')) items.push({ t: m ? +m[1] : null, l });
+  }
+  if (!items.length) return toast('File log không có dòng nào', 'bad');
+  const speed = +$('replaySpeed').value;
+  replay.active = true; ui();
+  if (!speed || items.every(i => i.t === null)) {
+    for (const it of items) handle(it.l);
+    replay.active = false; scheduleAnalyze(0); ui(); toast(`Đã phát lại ${items.length} dòng`, 'ok');
+    return;
+  }
+  const t0 = performance.now(), base = items[0].t || 0;
+  let k = 0;
+  const step = () => {
+    const now = (performance.now() - t0) * speed + base;
+    while (k < items.length && (items[k].t ?? now) <= now) handle(items[k++].l);
+    if (k < items.length) replay.timer = setTimeout(step, 20);
+    else { replay.active = false; scheduleAnalyze(0); ui(); toast('Phát lại xong', 'ok'); }
+  };
+  step();
+}
+
+/* ============================ bản đồ ============================ */
+const cv = $('map'), ctx2d = cv.getContext('2d');
+const layers = {};
+document.querySelectorAll('[data-layer]').forEach(el => { layers[el.dataset.layer] = el.checked; el.onchange = () => { layers[el.dataset.layer] = el.checked; drawSoon(); }; });
+let view = null, gridImg = null;
+function fitView() {
+  const P = S.course.polygon, pad = 70;
+  const x0 = Math.min(...P.map(p => p[0])) - pad, x1 = Math.max(...P.map(p => p[0])) + pad;
+  const y0 = Math.min(...P.map(p => p[1])) - pad, y1 = Math.max(...P.map(p => p[1])) + pad;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = w * (y1 - y0) / (x1 - x0);
+  cv.style.height = h + 'px'; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  view = { x0, y1, s: w / (x1 - x0), dpr };
+}
+const X = x => (x - view.x0) * view.s, Y = y => (view.y1 - y) * view.s;
+let drawPending = false;
+function drawSoon() { if (!drawPending) { drawPending = true; requestAnimationFrame(() => { drawPending = false; draw(); }); } }
+function buildGridImg() {
+  const G = S.analysis?.grid;
+  if (!G) return null;
+  const c = document.createElement('canvas'); c.width = G.W; c.height = G.H;
+  const g2 = c.getContext('2d'), im = g2.createImageData(G.W, G.H), L = RaceMap.L_SHOW_OCC;
+  for (let y = 0; y < G.H; y++) for (let x = 0; x < G.W; x++) {
+    const v = G.g[y * G.W + x], o = ((G.H - 1 - y) * G.W + x) * 4;
+    if (v > L * 0.6) { const a = Math.min(1, v / 3); im.data.set([31, 41, 55, Math.round(90 + 165 * a)], o); }
+    else if (v < -0.4) { const a = Math.min(1, -v / 3); im.data.set([191, 219, 254, Math.round(60 + 120 * a)], o); }
+  }
+  g2.putImageData(im, 0, 0);
+  return { c, G };
+}
+function boxRect(g, x, y, h) { g.rect(X(x - h), Y(y + h), 2 * h * view.s, 2 * h * view.s); }
+function draw() {
+  if (!S.course) return;
+  if (!view || Math.abs(cv.clientWidth * (view.dpr) - cv.width) > 2) fitView();
+  const g = ctx2d, C = S.course, h = C.box_mm / 2;
+  g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  g.clearRect(0, 0, cv.width, cv.height);
+  // sân
+  g.beginPath(); C.polygon.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.closePath();
+  g.fillStyle = '#fbfbf8'; g.fill();
+  g.save(); g.clip();
+  g.strokeStyle = '#e5e7eb'; g.lineWidth = 1;
+  for (const t of C.tiles) { g.strokeRect(X(t.x0), Y(t.y0 + C.tile_mm), C.tile_mm * view.s, C.tile_mm * view.s); }
+  for (const t of C.random_tiles) { g.fillStyle = 'rgba(250, 204, 21, .06)'; g.fillRect(X(t.x0), Y(t.y0 + C.tile_mm), C.tile_mm * view.s, C.tile_mm * view.s); }
+  g.restore();
+  // lưới quét
+  if (layers.grid && S.analysis) {
+    if (!gridImg) gridImg = buildGridImg();
+    if (gridImg) {
+      const G = gridImg.G;
+      g.imageSmoothingEnabled = false;
+      g.drawImage(gridImg.c, X(G.ox), Y(G.oy + G.H * G.res), G.W * G.res * view.s, G.H * G.res * view.s);
+    }
+  }
+  // băng dính biên sân
+  g.beginPath(); C.polygon.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.closePath();
+  g.strokeStyle = '#111827'; g.lineWidth = 3; g.stroke();
+  // vạch chia phần
+  if (layers.lines) {
+    g.strokeStyle = 'rgba(100,116,139,.45)'; g.lineWidth = 1; g.font = '10px sans-serif'; g.fillStyle = '#94a3b8';
+    for (const ln of C.lines) {
+      g.beginPath(); g.moveTo(X(ln.a[0]), Y(ln.a[1])); g.lineTo(X(ln.b[0]), Y(ln.b[1])); g.stroke();
+      g.fillText(ln.k, X((ln.a[0] * 3 + ln.b[0]) / 4) + 2, Y((ln.a[1] * 3 + ln.b[1]) / 4) - 2);
+    }
+  }
+  // vạch xuất phát / đích
+  const sl = C.start_line, fl = C.finish_line;
+  g.setLineDash([8, 6]); g.strokeStyle = '#16a34a'; g.lineWidth = 3;
+  g.beginPath(); g.moveTo(X(sl.x_min), Y(sl.y)); g.lineTo(X(sl.x_max), Y(sl.y)); g.stroke(); g.setLineDash([]);
+  const cell = 20;
+  for (let x = fl.x_min, k = 0; x < fl.x_max; x += cell, k++) {
+    g.fillStyle = k % 2 ? '#111827' : '#fff'; g.fillRect(X(x), Y(fl.y + 10), cell * view.s, 10 * view.s);
+    g.fillStyle = k % 2 ? '#fff' : '#111827'; g.fillRect(X(x), Y(fl.y), cell * view.s, 10 * view.s);
+  }
+  // quỹ đạo
+  if (layers.traj) {
+    g.setLineDash([6, 5]); g.strokeStyle = 'rgba(37, 99, 235, .45)'; g.lineWidth = 1.5;
+    g.beginPath(); C.nominal.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke(); g.setLineDash([]);
+    for (const [id, [fx, fy]] of Object.entries(S.fixes)) { // box xe tự sửa vị trí trong lúc chạy
+      g.setLineDash([4, 3]); g.strokeStyle = '#7c3aed'; g.lineWidth = 1.6;
+      g.beginPath(); boxRect(g, fx, fy, C.box_mm / 2); g.stroke(); g.setLineDash([]);
+    }
+    // quỹ đạo phụ: bản xe lập lại theo map đo được (TB) hoặc bản lập sẵn; đậm khi xe đang đi tuyến phụ
+    const B = S.tb.filter(Boolean).length > 1 ? S.tb.filter(Boolean) : (C.backup || []).map(([x, y]) => [x, y]);
+    if (B.length > 1 && (!S.map || S.map.backup)) {
+      const on = S.ns?.route === 1;
+      g.setLineDash(on ? [] : [4, 4]); g.strokeStyle = on ? 'rgba(234, 88, 12, .95)' : 'rgba(234, 88, 12, .55)'; g.lineWidth = on ? 2.4 : 1.5;
+      g.beginPath(); B.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke(); g.setLineDash([]);
+    }
+    const T = S.tr.filter(Boolean);
+    if (S.map?.custom && T.length > 1) { // quỹ đạo xe lập lại theo map đo được
+      g.strokeStyle = 'rgba(22, 163, 74, .9)'; g.lineWidth = 2.2;
+      g.beginPath(); T.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke();
+    }
+  }
+  const rows = S.analysis?.rows || [];
+  const rowOf = id => rows.find(r => r.id === id);
+  // box chuẩn
+  if (layers.std) {
+    g.font = 'bold 11px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const b of C.static_boxes) {
+      const r = rowOf(b.id), sel = S.selBox === b.id;
+      g.beginPath(); boxRect(g, b.x, b.y, h);
+      g.fillStyle = 'rgba(255,255,255,.65)'; g.fill();
+      g.lineWidth = sel ? 3 : 1.5; g.strokeStyle = sel ? '#2563eb' : '#64748b'; g.stroke();
+      if (r && r.status === 'khong_thay') {
+        g.strokeStyle = '#dc2626'; g.lineWidth = 2.5; g.beginPath();
+        g.moveTo(X(b.x - h), Y(b.y + h)); g.lineTo(X(b.x + h), Y(b.y - h)); g.moveTo(X(b.x - h), Y(b.y - h)); g.lineTo(X(b.x + h), Y(b.y + h)); g.stroke();
+      }
+      g.fillStyle = '#334155'; g.fillText(b.id, X(b.x), Y(b.y));
+    }
+    g.textAlign = 'start'; g.textBaseline = 'alphabetic';
+  }
+  // box đo được
+  if (layers.meas) {
+    for (const r of rows) {
+      if (r.mx === undefined || r.status === 'mot_phan') continue;
+      const mx = r.dx === null ? r.x : r.mx, my = r.dy === null ? r.y : r.my;
+      g.beginPath(); boxRect(g, mx, my, h);
+      g.fillStyle = r.status === 'khop' ? 'rgba(245, 158, 11, .30)' : 'rgba(245, 158, 11, .55)'; g.fill();
+      g.strokeStyle = '#d97706'; g.lineWidth = 1.5; g.stroke();
+      if (r.status === 'lech') {
+        g.strokeStyle = '#b45309'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(r.x), Y(r.y)); g.lineTo(X(mx), Y(my)); g.stroke();
+        const a = Math.atan2(-(my - r.y), mx - r.x); g.beginPath();
+        g.moveTo(X(mx), Y(my)); g.lineTo(X(mx) - 8 * Math.cos(a - .4), Y(my) - 8 * Math.sin(a - .4));
+        g.moveTo(X(mx), Y(my)); g.lineTo(X(mx) - 8 * Math.cos(a + .4), Y(my) - 8 * Math.sin(a + .4)); g.stroke();
+      }
+    }
+    for (const e of S.analysis?.extras || []) {
+      g.beginPath(); boxRect(g, e.x, e.y, h); g.fillStyle = 'rgba(192, 38, 211, .35)'; g.fill();
+      g.strokeStyle = '#a21caf'; g.lineWidth = 2; g.stroke();
+      g.fillStyle = '#86198f'; g.font = 'bold 13px sans-serif'; g.textAlign = 'center'; g.fillText('?', X(e.x), Y(e.y) + 4); g.textAlign = 'start';
+    }
+  }
+  // đường đi + xe + tia ToF
+  if (layers.path && S.path.length > 1) {
+    g.strokeStyle = '#1d4ed8'; g.lineWidth = 2; g.beginPath();
+    S.path.forEach(([x, y], i) => i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))); g.stroke();
+  }
+  if (S.car) {
+    const { x, y, th } = S.car, car = C.car, c = Math.cos(th), s = Math.sin(th);
+    if (layers.rays && S.rays && S.ns && S.ns.state === 1 && S.ns.run === 1) {
+      S.rays.r.forEach((r, i) => {
+        if (r <= 0) return;
+        const m = C.tof.mount[i], sx = x + m.x * c - m.y * s, sy = y + m.x * s + m.y * c, a = th + m.a;
+        g.strokeStyle = 'rgba(220, 38, 38, .6)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(X(sx), Y(sy));
+        g.lineTo(X(sx + r * Math.cos(a)), Y(sy + r * Math.sin(a))); g.stroke();
+      });
+    }
+    const pts = [[car.front, car.half_width], [-car.rear, car.half_width], [-car.rear, -car.half_width], [car.front, -car.half_width]]
+      .map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]);
+    g.beginPath(); pts.forEach(([px, py], i) => i ? g.lineTo(X(px), Y(py)) : g.moveTo(X(px), Y(py))); g.closePath();
+    g.fillStyle = 'rgba(37, 99, 235, .35)'; g.fill(); g.strokeStyle = '#1d4ed8'; g.lineWidth = 2; g.stroke();
+    g.beginPath(); g.moveTo(X(x), Y(y)); g.lineTo(X(x + car.front * c), Y(y + car.front * s)); g.stroke();
+  }
+}
+cv.addEventListener('mousemove', e => {
+  if (!view) return;
+  const r = cv.getBoundingClientRect(), x = view.x0 + (e.clientX - r.left) / view.s, y = view.y1 - (e.clientY - r.top) / view.s;
+  $('hover').textContent = `x ${x.toFixed(0)} mm, y ${y.toFixed(0)} mm`;
+});
+cv.addEventListener('click', e => {
+  const r = cv.getBoundingClientRect(), x = view.x0 + (e.clientX - r.left) / view.s, y = view.y1 - (e.clientY - r.top) / view.s;
+  const b = S.course.static_boxes.find(b => Math.abs(b.x - x) < 60 && Math.abs(b.y - y) < 60);
+  S.selBox = b ? b.id : null; renderTable(); drawSoon();
+});
+window.addEventListener('resize', () => { view = null; drawSoon(); });
+
+/* ============================ bảng box ============================ */
+const ST_TXT = { khop: '✓ khớp', lech: '⚠ lệch', khong_thay: '✗ không thấy box', mot_phan: 'thấy một phần', chua_quet: 'chưa quét tới' };
+const fmt = v => v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + v.toFixed(0);
+function renderTable() {
+  const A = S.analysis, tb = $('boxTable');
+  if (!A) { tb.innerHTML = ''; $('boxSummary').textContent = ''; return; }
+  const cnt = k => A.rows.filter(r => r.status === k).length;
+  $('boxSummary').innerHTML = `<b>${cnt('khop')}</b>/17 khớp · <b>${cnt('lech')}</b> lệch · <b>${cnt('khong_thay')}</b> không thấy · ` +
+    `${cnt('mot_phan') + cnt('chua_quet')} chưa đủ dữ liệu` + (A.extras.length ? ` · <span class="st-extra">${A.extras.length} vật lạ</span>` : '');
+  tb.innerHTML = A.rows.map(r => {
+    const meas = r.mx === undefined || r.status === 'mot_phan' ? '—' : `${(r.dx === null ? r.x : r.mx).toFixed(0)}, ${(r.dy === null ? r.y : r.my).toFixed(0)}`;
+    const off = r.mx === undefined || r.status === 'mot_phan' ? '' : `${fmt(r.dx)} / ${fmt(r.dy)}`;
+    const st = ST_TXT[r.status] + (r.status === 'lech' ? ` ${r.d.toFixed(0)} mm${r.edge ? '+' : ''}` : '');
+    return `<tr data-id="${r.id}" class="${S.selBox === r.id ? 'sel' : ''}"><td>#${r.id}</td><td class="num">${r.x}, ${r.y}</td>` +
+      `<td class="num">${meas}</td><td class="num">${off}</td><td class="st-${r.status}">${st}</td></tr>`;
+  }).join('') + A.extras.map(e => `<tr><td class="st-extra">?</td><td>—</td><td class="num">${e.x.toFixed(0)}, ${e.y.toFixed(0)}</td><td></td>` +
+    `<td class="st-extra">vật lạ (không có trong map)</td></tr>`).join('');
+  tb.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => { S.selBox = +tr.dataset.id; renderTable(); drawSoon(); });
+}
+function renderEvents() {
+  $('events').innerHTML = S.events.slice().reverse().map(e => `<div class="${e.cls}"><span class="t">${e.t.toFixed(2)}s</span><span>${e.txt}</span></div>`).join('') ||
+    '<div><span class="t"></span><span style="color:var(--muted)">Chưa có sự kiện.</span></div>';
+}
+
+/* ============================ giao diện ============================ */
+function showTab(id) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === id));
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.id === id));
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+function ui() {
+  const ns = S.ns, st = ns ? ns.state : -1;
+  const chip = $('stateChip');
+  chip.textContent = ns ? STATE[st] + (st === 1 || st === 2 ? (ns.run ? ' · quét' : ' · thi') : '') +
+    (st === 5 ? ` ${(ns.cd / 1000).toFixed(1)} s` : '') : '—';
+  chip.className = 'state ' + (STATE_CLS[st] || '');
+  $('btnBle').textContent = link.connected && link.kind === 'ble' ? 'Ngắt BLE' : 'Kết nối BLE';
+  $('btnSerial').textContent = link.connected && link.kind === 'serial' ? 'Ngắt dây' : 'Dây USB';
+  $('btnSerial').disabled = !('serial' in navigator) || (link.connected && link.kind !== 'serial');
+  $('btnBle').disabled = !('bluetooth' in navigator) || (link.connected && link.kind !== 'ble');
+  $('btnStop').disabled = !link.connected;
+  $('btnReset').disabled = replay.active;
+  const ready = link.connected && st === 0;
+  $('btnRun1').disabled = $('btnRun2').disabled = $('btnSel2').disabled = !ready;
+  $('pausedCtl').hidden = st !== 2;
+  if (st === 2) $('pauseInfo').textContent = `xe đang ở sau vạch ${ns.line} (đặt lại xe sát sau vạch vừa qua)`;
+  $('btnKey').disabled = $('btnKeyLong').disabled = !link.connected;
+  $('btnReady').hidden = !(st === 3 || st === 4);
+  $('btnReady').disabled = !link.connected;
+  $('btnCal').disabled = !ready;
+  $('btnMapSend').disabled = !ready || !S.analysis;
+  $('btnMapReset').disabled = !ready;
+  $('mapStatus').innerHTML = mapStatusHtml();
+  const cfg = S.cfg;
+  $('cfgPill').innerHTML = cfg ? `Chế độ sẽ chạy: <b>${cfg.mode === 'scan' ? 'quét' : 'thi'}</b> · quét ${cfg.vScan.toFixed(2)} · thi ${cfg.vRace.toFixed(2)} m/s (tối đa ${cfg.vLimit.toFixed(2)})` : 'Chế độ: —';
+  $('kvEst').textContent = cfg && cfg.mode === 'race' ? cfg.tEst.toFixed(1) + ' s' : '—';
+  const sys = S.sys, sp = $('sysPill');
+  if (sys) {
+    const bad = [0, 1, 2, 3, 4].filter(i => sys.stale >> i & 1).map(i => S.course?.tof.names[i] || i);
+    const ramLow = sys.ramFree !== null && sys.ramFree < 1024;
+    sp.className = 'pill ' + (bad.length || sys.isr >= 1000 || ramLow ? 'bad' : sys.tofRec || sys.imuRec ? 'warn' : '');
+    sp.innerHTML = (bad.length ? `⚠ ToF mất số đo: <b>${bad.join(', ')}</b>` : 'ToF đủ 5') +
+      ` · ngắt ${sys.isr} µs · gỡ bus ToF ${sys.tofRec}, MPU ${sys.imuRec}` +
+      (sys.ramFree !== null ? ` · RAM trống ${(sys.ramFree / 1024).toFixed(1)} KB` : '') +
+      (sys.odoK !== null && sys.odoSd < 0.03 ? ` · học: quãng ×${sys.odoK.toFixed(3)}, gyro ×${sys.gyroK.toFixed(3)}` : '');
+  }
+  // tiến độ quét
+  const n = Math.max(S.scanN, S.frames.size ? Math.max(...S.frames.keys()) + 1 : 0);
+  const miss = missingRanges().reduce((s, [a, b]) => s + b - a + 1, 0);
+  $('prog').style.width = n ? (100 * S.frames.size / n).toFixed(0) + '%' : '0';
+  $('scanInfo').textContent = S.frames.size ? `${S.frames.size} khung quét` + (S.scanN ? ` / ${S.scanN} (xe đã chạy xong)` : ' (đang nhận)') +
+    (miss ? ` · thiếu ${miss}` : '') : 'Chưa có dữ liệu quét.';
+  $('btnMissing').disabled = !link.connected || !miss || fetchMissing.busy;
+  if (ns) { $('kvLine').textContent = `${ns.line} / ${N_LINES}`; $('kvV').textContent = ns.v.toFixed(2); }
+  $('kvRoute').textContent = ns ? (ns.route === 1 ? 'phụ' : 'chính') : '—';
+  $('tx2Info').textContent = !cfg || cfg.tx2 === null ? '' : cfg.tx2 ? 'xe: đang BẬT gửi (kiểm thử)' : 'xe: lượt 2 im lặng (thi thật)';
+}
+function tickClock() {
+  const ns = S.ns;
+  let t = 0, sub = 'thời gian từ lúc bắt đầu';
+  if (ns) {
+    t = ns.t;
+    if (ns.state === 1 && !replay.active) t += Math.min(0.6, (performance.now() - S.nsAt) / 1000);
+    if (S.tCross !== null) { t = S.tCross; sub = 'cả xe qua vạch đích (giờ luật tính)'; }
+    else if (S.tFinish !== null) t = S.tFinish;
+    if (ns.state === 5) sub = `đếm ngược: xe chạy sau ${(ns.cd / 1000).toFixed(1)} s (rút tay ra, để xe đứng yên)`;
+    if (ns.state === 6) sub = 'đang hiệu chỉnh: để xe đứng yên';
+  }
+  $('clock').innerHTML = t.toFixed(2) + '<small> s</small>';
+  $('clockSub').textContent = sub;
+  requestAnimationFrame(tickClock);
+}
+setInterval(() => { if (rawLog.dirty) { rawLog.dirty = false; const el = $('raw'); el.textContent = rawLines.join('\n'); el.scrollTop = el.scrollHeight; } }, 500);
+
+$('btnBle').onclick = connectBle;
+$('btnSerial').onclick = connectSerial;
+$('btnStop').onclick = stopNow;
+document.addEventListener('keydown', e => { if (e.key === 'Escape') stopNow(); });
+$('btnKey').onclick = () => send('key');
+$('btnKeyLong').onclick = () => send('keylong');
+$('btnReady').onclick = () => send('ready');
+$('btnCal').onclick = () => { S.cal = { tof: [], done: false }; $('calBox').hidden = false; renderCal(); send('cal'); };
+$('btnCalShow').onclick = () => { $('calBox').hidden = !$('calBox').hidden; renderCal(); };
+$('btnCalClose').onclick = () => { $('calBox').hidden = true; };
+$('btnMapSend').onclick = sendMap;
+$('btnMapReset').onclick = () => { if (confirm('Xe về map chuẩn + quỹ đạo lập sẵn?')) { S.expectTr = true; send('mapreset'); } };
+$('btnRun1').onclick = () => runRound('scan');
+$('btnRun2').onclick = () => runRound('race');
+$('btnSel2').onclick = () => runRound('race', false);
+$('btnMissing').onclick = fetchMissing;
+$('tx2').checked = !!store.get(TX2_KEY);
+$('tx2').onchange = () => {
+  store.set(TX2_KEY, $('tx2').checked);
+  if (link.connected) send('tx2 ' + ($('tx2').checked ? 1 : 0));
+  toast($('tx2').checked ? 'Lượt 2: xe vẫn gửi dữ liệu (kiểm thử)' : 'Lượt 2: xe không gửi gì (thi thật)', 'ok');
+};
+$('btnLog').onclick = () => $('logFile').click();
+$('logFile').onchange = async e => { const f = e.target.files[0]; if (f) playLog(await f.text()); e.target.value = ''; };
+$('btnSaveLog').onclick = () => {
+  if (!link.rec.length) return toast('Chưa nhận dòng nào từ xe', 'bad');
+  download(`micromouse-${stamp()}.log`, link.rec.join('\n') + '\n', 'text/plain');
+};
+/* Xoá map quét + đường đi; all = cả sự kiện / đồng hồ / vị trí xe (reset xe: chạy lại từ đầu) */
+function clearMap(all) {
+  S.frames.clear(); S.scanN = 0; S.analysis = null; gridImg = null; S.path = []; S.rays = null; store.del(STORE_KEY);
+  if (all) {
+    S.events = []; S.round = null; S.tStart = S.tCross = S.tFinish = null;
+    const p0 = S.course?.nominal?.[0];
+    S.car = p0 ? { x: p0[0], y: p0[1], th: p0[2] } : null;
+    renderEvents();
+  }
+  renderTable(); ui(); drawSoon();
+}
+$('btnClear').onclick = () => {
+  if (S.frames.size && !confirm('Xoá dữ liệu quét hiện tại (chỉ trên web)?')) return;
+  clearMap(false);
+};
+$('btnReset').onclick = () => {
+  if (!confirm('Reset xe: dừng xe, đưa về trạng thái SẴN SÀNG và xoá map quét cũ (trên xe và trên web) để chạy lại từ đầu?')) return;
+  clearMap(true);
+  if (link.connected) send('reset');
+  toast(link.connected ? 'Đã reset: đặt xe về vị trí xuất phát rồi chạy lại' : 'Đã xoá map trên web (chưa kết nối xe)', 'ok');
+};
+$('btnPng').onclick = () => { draw(); download(`map-${stamp()}.png`, cv.toDataURL('image/png')); };
+$('btnJson').onclick = () => {
+  const A = S.analysis;
+  download(`map-${stamp()}.json`, JSON.stringify({
+    created: new Date().toISOString(), frames: [...S.frames.values()].sort((a, b) => a.seq - b.seq),
+    boxes: A ? A.rows : [], extras: A ? A.extras : [] }, null, 1), 'application/json');
+};
+
+(async function init() {
+  try { S.course = await (await fetch('course.json')).json(); }
+  catch (e) { $('banner').hidden = false; $('banner').textContent = 'Không đọc được course.json – hãy mở web bằng tools/race_web/serve.sh (không mở trực tiếp file).'; return; }
+  const saved = store.get(STORE_KEY);
+  if (saved && saved.frames && saved.frames.length) {
+    saved.frames.forEach(f => S.frames.set(f.seq, f)); S.scanN = saved.scanN || 0; S.dirty = true; scheduleAnalyze(0);
+    const last = saved.frames.reduce((a, b) => (b.seq > a.seq ? b : a));
+    S.car = { x: last.x, y: last.y, th: last.th };
+    S.path = saved.frames.slice().sort((a, b) => a.seq - b.seq).map(f => [f.x, f.y]);
+  }
+  renderEvents(); ui(); drawSoon(); tickClock();
+  const demo = new URLSearchParams(location.search).get('demo');
+  if (demo) { const txt = await (await fetch(demo)).text(); playLog(txt); }
+  const tab = new URLSearchParams(location.search).get('tab');
+  if (tab) showTab(tab);
+})();
+</script>
+</body>
+</html>

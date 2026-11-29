@@ -18,7 +18,7 @@ Mất khoảng 10–60 giây. Kết quả nằm trong `tools/planner/out/`:
 | File | Nội dung |
 |---|---|
 | `trajectory.png` | Map, quỹ đạo (màu theo vận tốc), đường bao thân xe, vạch chia phần, pose chỉnh xe (đỏ chấm), đồ thị v(s), độ cong và khoảng cách an toàn |
-| `trajectory_data.h` | Dữ liệu cho firmware: quỹ đạo mỗi 10 mm, 24 vạch chia phần, pose chỉnh xe, toạ độ 17 box |
+| `lib/nav/gen/` | Dữ liệu cho firmware (sinh bởi `export_c.py`): `nav_params.h` (tham số từ `config.json`), `nav_data.h/.c` (quỹ đạo mỗi 10 mm, 24 vạch chia phần + pose chỉnh xe, 17 box, biên sân, trường khoảng cách 10 mm). Chạy lại `plan.py` sau mỗi lần sửa `config.json` / `map.json` rồi nạp lại firmware |
 | `recovery_table.md` | Bảng chỉnh xe để in ra giấy |
 | `trajectory.csv` | Quỹ đạo dạng bảng (để mô phỏng hoặc vẽ) |
 
@@ -33,6 +33,28 @@ Lệnh trả về mã 0 nếu quỹ đạo hợp lệ, mã 1 nếu vi phạm bi�
   - `start`: dải vị trí xuất phát mà tool được phép chọn.
   - `astar.r_min_mm`: bán kính cua nhỏ nhất.
   - `speed`: vận tốc tối đa và các giới hạn gia tốc.
+
+## Mô phỏng firmware C (`sim_fw.py`)
+
+`sim_fw.py` dùng chung mô hình vật lý / cảm biến / chấm điểm với `sim.py`, nhưng toàn bộ thuật toán trên xe là
+**code C thật** trong `lib/nav` (biên dịch cho máy tính, gọi qua ctypes). Thời gian lập đường trên STM32 được
+giả lập bằng cách cho kết quả đến muộn `--latency` lần (mặc định 25) thời gian tính trên PC; ToF trễ 25 ms.
+
+```sh
+tools/.venv/bin/python tools/planner/sim_fw.py --box 1300 700 --plot   # một lượt, in sự kiện, vẽ out/sim/fw_run.png
+tools/.venv/bin/python tools/planner/sim_fw.py --sweep 100              # mọi vị trí box trên lưới 100 mm
+tools/.venv/bin/python tools/planner/sim_fw.py --random 60 --noise 1.5  # 60 vị trí ngẫu nhiên, nhiễu x1,5
+tools/.venv/bin/python tools/planner/sim_fw.py --pause 2.6 4.0          # chỉnh xe: bấm KEY lúc 2,6 s, đặt lại + bấm lúc 4 s
+```
+
+Khác biệt có chủ đích so với bản Python (để chạy được trên STM32F411, RAM 128 KB):
+- Hybrid A* trên xe dùng lưới thô của quỹ đạo cứu (`recovery.astar`) cho cả nhánh né; va chạm kiểm tra bằng
+  3 hình tròn phủ thân xe (an toàn hơn vài mm), quỹ đạo cuối cùng vẫn kiểm tra bằng chu vi thật.
+- Heuristic chỉ coi ô là trống khi tâm trục cách vật cản >= nửa bề rộng xe + khoảng an toàn cứng (bản Python
+  dùng mức lỏng hơn); nhờ vậy A* không sa vào các khe xe không lọt được và chỉ cần < 2000 node.
+- Làm mượt bằng gradient descent + line search (thay cho L-BFGS của scipy).
+- Phát hiện box: tìm thô bước 20 mm rồi tinh chỉnh bước 3 mm (thay cho 10 / 2,5 mm); kiểm tra "số đo bất thường"
+  bằng nón rộng hơn nón thật 5° mỗi bên để góc box tĩnh ở mép nón không tạo box ma.
 
 ## Thuật toán
 
