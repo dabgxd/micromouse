@@ -81,6 +81,13 @@ class Map:
         m.f_box = np.minimum(self.f_box, self.box_sdf(self.gx, self.gy, extra, self.box + 2 * inflate))
         return m
 
+    def with_moved_boxes(self, shift):
+        """Bản sao map với box tĩnh dời đi: shift = {id: (dx, dy)} (box thật trên sân lệch so với map chuẩn)."""
+        m = copy.copy(self)
+        m.boxes = [(i, x + shift.get(i, (0, 0))[0], y + shift.get(i, (0, 0))[1]) for i, x, y in self.boxes]
+        m.f_box = m.box_sdf(self.gx, self.gy)
+        return m
+
     def in_tiles(self, x, y, tiles=None):
         tiles = self.random_tiles if tiles is None else tiles
         return any(t["id"] in tiles and t["x0"] - 1e-6 <= x <= t["x0"] + self.tile + 1e-6

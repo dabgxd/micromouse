@@ -59,6 +59,30 @@ def plan_nominal(ctx, m=None, log=print):
     return traj, raw, ok
 
 
+def plan_backup(ctx, nom, log=print):
+    """Quỹ đạo phụ (config.json "backup"): tách khỏi quỹ đạo chính `nom` tại s = branch_s_mm, Hybrid A* tới đích
+    với các box ảo chặn hành lang của quỹ đạo chính (buộc đi vòng phía trên box 14, xuống bên phải box 15/16), làm
+    mượt + spline trên map thật. Trả về (traj [s, x, y, th, k] bắt đầu đúng tại nom[branch], branch, ok)."""
+    cfg, m, car, cl = ctx.cfg, ctx.m, ctx.car, ctx.cl
+    bc = cfg["backup"]
+    mb = m.with_extra_boxes([(f"V{i}", float(x), float(y)) for i, (x, y) in enumerate(bc["blockers"])],
+                            bc["blocker_inflate_mm"])
+    i = int(np.argmin(np.abs(nom[:, 0] - bc["branch_s_mm"])))
+    astar = HybridAStar(mb, car, cfg["astar"], cl)
+    raw, n_exp = astar.plan_to_finish([tuple(nom[i, 1:4])], cfg["goal"]["axle_y_max_mm"], -math.pi / 2,
+                                      math.radians(cfg["goal"]["heading_tol_deg"]))
+    branch = i - 4  # 2 điểm điều khiển đầu (cố định khi làm mượt) nằm trên quỹ đạo chính: nối liền, cùng hướng
+    sm = Smoother(m, car, cfg["smooth"], cl, cfg["astar"]["r_min_mm"])
+    traj = spline_sample(sm.run(np.vstack([nom[branch, 1:3], raw[:, :2]])), cfg["output"]["sample_mm"])
+    db, dw = car.clearance(m, traj[:, 1:4])
+    k_max = np.abs(traj[:, 4]).max()
+    ok = db.min() >= cl["box_hard_mm"] and dw.min() >= cl["wall_hard_mm"] and k_max <= 1.02 / cfg["astar"]["r_min_mm"]
+    log(f"[2b] Quỹ đạo phụ: tách tại mẫu {branch} ({nom[branch, 1]:.0f}, {nom[branch, 2]:.0f}), dài {traj[-1, 0]:.0f} mm,"
+        f" cách box min {db.min():.1f} mm, cách biên min {dw.min():.1f} mm, R min {1 / max(k_max, 1e-9):.0f} mm,"
+        f" A* mở {n_exp} node" + ("" if ok else "  !! VI PHẠM biên cứng / bán kính cua"))
+    return traj, branch, ok
+
+
 def nominal_cached(ctx, log=print):
     """Quỹ đạo chính, lưu cache theo nội dung map.json + config.json."""
     os.makedirs(OUT, exist_ok=True)

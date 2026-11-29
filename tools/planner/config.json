@@ -130,11 +130,19 @@
   },
 
   "speed": {
-    "v_max_mps": 0.40,
+    "_comment": "Đoạn thẳng chạy v_max; trước cua giảm tốc theo a_dec; trong cua v <= sqrt(a_lat / độ cong).",
+    "v_max_mps": 0.60,
     "a_lat_mps2": 0.8,
-    "a_acc_mps2": 0.8,
-    "a_dec_mps2": 0.8
+    "a_acc_mps2": 1.0,
+    "a_dec_mps2": 1.0
   },
 
-  "output": {"sample_mm": 10}
+  "output": {"sample_mm": 10},
+
+  "_comment_backup": "Quỹ đạo phụ: tách khỏi quỹ đạo chính tại s = branch_s_mm (ô 3), vòng phía trên box 14, xuống hành lang bên phải box 15/16 tới đích. Xe chạy khi box ngẫu nhiên chắn quỹ đạo chính. blockers: box ảo (x, y) chỉ dùng lúc lập để Hybrid A* chọn đúng hành lang (chặn khe dưới box 14 và hành lang trái ô 5), mỗi box phóng to blocker_inflate_mm mỗi phía.",
+  "backup": {
+    "branch_s_mm": 1400,
+    "blockers": [[1250, 700], [1300, 100], [1300, 300], [1300, 500]],
+    "blocker_inflate_mm": 50
+  }
 }

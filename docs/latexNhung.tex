@@ -1,0 +1,732 @@
+% =====================================================================================================
+%  Thuật toán điều hướng cho xe dò mê cung (firmware STM32F411)
+%  Biên dịch: pdfLaTeX (TeX Live / Overleaf), 2 lần để có mục lục.
+%  Mọi hằng số trong tài liệu lấy từ firmware: lib/nav, src/app, lib/common/robot_config.h
+%  và lib/nav/gen/nav_params.h (sinh từ tools/planner/config.json).
+% =====================================================================================================
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T5]{fontenc}
+\usepackage[vietnamese]{babel}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,calc}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\captionsetup{font=small,labelfont=bf}
+
+% ---- tiếng Việt cho khung thuật toán ----
+\floatname{algorithm}{Thuật toán}
+\algrenewcommand\algorithmicif{\textbf{nếu}}
+\algrenewcommand\algorithmicthen{\textbf{thì}}
+\algrenewcommand\algorithmicelse{\textbf{ngược lại}}
+\algrenewcommand\algorithmicfor{\textbf{với}}
+\algrenewcommand\algorithmicforall{\textbf{với mọi}}
+\algrenewcommand\algorithmicdo{\textbf{làm}}
+\algrenewcommand\algorithmicwhile{\textbf{khi}}
+\algrenewcommand\algorithmicreturn{\textbf{trả về}}
+\algrenewcommand\algorithmicend{\textbf{hết}}
+\algrenewcommand\algorithmicrequire{\textbf{Vào:}}
+\algrenewcommand\algorithmicensure{\textbf{Ra:}}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\wrap}{\operatorname{wrap}}
+\newcommand{\sdf}{\operatorname{sdf}}
+\newcommand{\sat}{\operatorname{sat}}
+\newcommand{\mm}{\ensuremath{\,\text{mm}}}
+\newcommand{\ms}{\ensuremath{\,\text{m/s}}}
+\newcommand{\dg}{\ensuremath{^\circ}}
+
+\title{\textbf{Thuật toán điều hướng cho xe dò mê cung}\\[4pt]
+\large Định vị EKF, phát hiện và né vật cản ngẫu nhiên, lập quỹ đạo Hybrid A* trên STM32F411}
+\author{Môn Nhập môn Hệ thống nhúng}
+\date{}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% =====================================================================================================
+\section{Bài toán và kiến trúc tổng thể}
+% =====================================================================================================
+
+\subsection{Bài toán}
+
+Sân thi có kích thước $1800 \times 1200\mm$, gồm 5 ô gạch $600 \times 600\mm$ xếp thành đường chữ U:
+ô 1 (đi lên), ô 2 (góc trái), ô 3 (đi sang phải), ô 4 (góc phải), ô 5 (đi xuống, kết thúc ở vạch đích).
+Trên sân có 17 vật cản tĩnh (khối $100 \times 100\mm$) ở vị trí cố định đã biết trước.
+Ở lượt thi có thêm \textbf{một vật cản ngẫu nhiên}, đặt sau khi xe đã bị khoá, ở vị trí bất kỳ trong ô 4 hoặc ô 5.
+Ô thẳng chia 6 phần, ô góc chia 3 phần bằng các vạch chia phần (tổng 24 vạch).
+Xe chỉ được cộng điểm một vật cản khi \emph{cả thân xe} đã qua vạch cuối của phần chứa vật cản đó.
+Khi xe kẹt, nhóm được nhấc xe đặt lại sát sau vạch vừa qua (chỉnh xe, $-10$ điểm).
+
+Thứ tự ưu tiên của luật là: về đích và né vật cản, rồi không phạm lỗi, rồi mới đến nhanh.
+Điểm tốc độ $(240 - t)/6$ chỉ chênh khoảng 0{,}5 điểm giữa về đích sau 7\,s và sau 10\,s,
+trong khi một lỗi bị trừ 5 điểm và mất 10 điểm chạy sạch.
+Vì vậy thiết kế ưu tiên độ an toàn, rồi mới tận dụng tốc độ trên các đoạn thẳng.
+
+\subsection{Phần cứng}
+
+\begin{table}[h]
+\centering
+\caption{Phần cứng liên quan tới thuật toán}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Thành phần & Mô tả \\
+\midrule
+Vi điều khiển & STM32F411CEU6 (Cortex-M4F, 100\,MHz, 128\,KB RAM, 512\,KB Flash) \\
+Động cơ & 2 động cơ N20 + driver TB6612FNG, PWM 20\,kHz (TIM1) \\
+Encoder & 1400 xung (đếm $\times 4$) trên một vòng bánh, chu vi bánh $140\mm$ $\Rightarrow$ $0{,}1\mm$/xung \\
+Con quay & MPU6050 trên I2C2, chỉ dùng trục $z$ ($\pm 500\dg$/s) \\
+Khoảng cách & 5 cảm biến ToF VL53L0X trên I2C1, nón đo $25\dg$, tầm dùng $\le 1200\mm$, mỗi cảm biến $\approx 30$\,Hz \\
+Giao tiếp & nút KEY (PA0), LED (PC13), UART2 115200 (dây USB-TTL hoặc module BLE) chỉ để ghi log \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Quy ước toạ độ và hình học xe}
+
+Gốc toạ độ ở góc dưới bên trái ô 1, ngay tại vạch xuất phát; trục $x$ sang phải, trục $y$ lên trên; đơn vị mm.
+Góc tính bằng radian, dương khi quay ngược chiều kim đồng hồ.
+\textbf{Pose} của xe $(x, y, \theta)$ là vị trí tâm trục bánh và hướng mũi xe.
+Thân xe là hình chữ nhật, tính từ tâm trục bánh: phía trước $89{,}9\mm$, phía sau $47{,}6\mm$, nửa bề rộng $h_w = 43{,}5\mm$;
+khoảng cách hai bánh $b = 68\mm$.
+
+\begin{table}[h]
+\centering
+\caption{Vị trí lắp 5 cảm biến ToF (so với tâm trục bánh, góc so với mũi xe)}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Cảm biến & $x$ (mm) & $y$ (mm) & Góc $\alpha_i$ \\
+\midrule
+L90 & 55 & 40 & $+90\dg$ \\
+L45 & 80 & 24 & $+45\dg$ \\
+M0  & 88 & 0  & $0\dg$ \\
+R45 & 80 & $-24$ & $-45\dg$ \\
+R90 & 55 & $-40$ & $-90\dg$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Kiến trúc phần mềm}
+
+Hệ thống chia ba phần (Hình~\ref{fig:arch}):
+\begin{enumerate}
+\item \textbf{Lập sẵn trên máy tính} (\code{tools/planner}, Python): từ bản đồ \code{map.json} và tham số \code{config.json},
+lập quỹ đạo chính, các vạch chia phần, bảng chỉnh xe và trường khoảng cách, rồi \emph{sinh mã C} vào \code{lib/nav/gen}.
+Nhờ vậy mô phỏng (Python) và firmware (C) luôn dùng chung một bộ số.
+\item \textbf{Tầng ngắt 1\,kHz} trên xe (ngắt TIM2): đọc encoder và con quay, odometry và dự đoán EKF, xử lý số đo ToF,
+bám quỹ đạo (200\,Hz), phanh khẩn cấp, máy trạng thái, PID vận tốc hai bánh. Mọi việc ở tầng này có thời gian chạy ngắn và cố định.
+\item \textbf{Tầng nền} trên xe (vòng lặp chính): các việc nặng và không đều -- khớp vị trí vật cản ngẫu nhiên,
+lập nhánh né và quỹ đạo cứu bằng Hybrid A* (vài trăm ms), tự định vị khi chỉnh xe.
+\end{enumerate}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=3pt,align=center,font=\small,minimum height=9mm,inner sep=4pt},
+  grp/.style={draw,dashed,rounded corners=5pt,inner sep=7pt},
+  arr/.style={-{Stealth[length=2.5mm]},thick}]
+\node[box,fill=gray!10] (cfg) {\code{map.json}\\\code{config.json}};
+\node[box,fill=gray!10,right=8mm of cfg] (plan) {Lập quỹ đạo\\(Hybrid A*, L-BFGS,\\spline, vận tốc)};
+\node[box,fill=gray!10,right=8mm of plan] (gen) {\code{lib/nav/gen}\\quỹ đạo, map, SDF,\\tham số};
+\draw[arr] (cfg) -- (plan); \draw[arr] (plan) -- (gen);
+\node[grp,fit=(cfg)(plan)(gen),label={[font=\small\bfseries]above:Trên máy tính (trước khi nạp)}] {};
+
+\node[box,fill=blue!8,below=20mm of plan,text width=50mm] (isr) {\textbf{Ngắt TIM2, 1\,kHz}\\
+encoder, con quay $\to$ odometry, EKF\\ToF $\to$ cập nhật EKF, kiểm tra vật lạ\\bám quỹ đạo 200\,Hz, phanh, trạng thái\\PID vận tốc 2 bánh $\to$ TB6612};
+\node[box,fill=green!8,right=9mm of isr,text width=38mm] (bg) {\textbf{Vòng nền}\\khớp vật cản ngẫu nhiên\\Hybrid A*: nhánh né, quỹ đạo cứu\\tự định vị khi chỉnh xe};
+\node[box,fill=orange!10,left=9mm of isr,text width=24mm] (main) {\textbf{Vòng chính}\\hỏi 5 ToF\\nút KEY, LED, log};
+\draw[arr] (main) -- node[above,font=\scriptsize]{số đo ToF} (isr);
+\draw[arr] ([yshift=3mm]isr.east) -- node[above,font=\scriptsize]{số đo lạ} ([yshift=3mm]bg.west);
+\draw[arr] ([yshift=-3mm]bg.west) -- node[below,font=\scriptsize]{quỹ đạo mới} ([yshift=-3mm]isr.east);
+\draw[arr] (gen.south) |- ($(isr.north)+(0,6mm)$) -- (isr.north);
+\end{tikzpicture}
+\caption{Kiến trúc: dữ liệu lập sẵn và hai tầng chạy trên xe, trao đổi qua hàng đợi}
+\label{fig:arch}
+\end{figure}
+
+\begin{table}[h]
+\centering
+\caption{Lịch chạy các tác vụ trên xe}
+\begin{tabularx}{\linewidth}{@{}Xll@{}}
+\toprule
+Tác vụ & Tần số & Nơi chạy \\
+\midrule
+Đọc encoder, đọc gyro $z$, odometry + dự đoán EKF, PID vận tốc bánh & 1\,kHz & ngắt TIM2 \\
+Cập nhật EKF và kiểm tra vật lạ (tối đa 1 số đo ToF mỗi nhịp) & theo số đo ($\approx 150$/s) & ngắt TIM2 \\
+Bám quỹ đạo, phanh khẩn cấp, máy trạng thái, theo dõi vạch chia phần & 200\,Hz & ngắt TIM2 \\
+Hỏi ToF (lần lượt 5 cảm biến, đo liên tục) & liên tục & vòng chính \\
+Khớp vật cản ngẫu nhiên & $\le 10$ lần/s & vòng nền \\
+Hybrid A* (nhánh né, quỹ đạo cứu) & khi cần & vòng nền \\
+Tự định vị (khi đang dừng chỉnh xe) & mỗi 300\,ms & vòng nền \\
+LED / log UART & 100\,Hz / 10\,Hz & vòng chính \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% =====================================================================================================
+\section{Dữ liệu lập sẵn}
+% =====================================================================================================
+
+\subsection{Trường khoảng cách}\label{sec:sdf}
+
+Mọi kiểm tra va chạm đều dựa trên \textbf{hàm khoảng cách có dấu} (signed distance function).
+Với một khối vuông tâm $\mathbf c$, nửa cạnh $h$, tại điểm $\mathbf p$:
+\begin{equation}
+\mathbf q = |\mathbf p - \mathbf c| - h, \qquad
+\sdf(\mathbf p) = \big\| \max(\mathbf q, \mathbf 0) \big\| + \min\big(\max(q_x, q_y),\, 0\big),
+\label{eq:boxsdf}
+\end{equation}
+dương ở ngoài khối, âm ở trong. Khoảng cách tới biên sân (băng dính) là khoảng cách tới đa giác vùng được phép đi,
+dương ở trong. Trên máy tính hai trường $F_{\text{box}}$ (17 khối tĩnh) và $F_{\text{wall}}$ (biên) được tính trên lưới $5\mm$,
+rồi xuất sang firmware trên lưới $10\mm$ ($211 \times 181$ ô), mỗi ô 1 byte có dấu với đơn vị $2\mm$
+(bão hoà $\pm 254\mm$), tổng $2 \times 38\,191$ byte nằm trong Flash. Firmware tra bằng nội suy song tuyến.
+Vật cản ngẫu nhiên (khi đã phát hiện) được thêm bằng công thức giải tích~\eqref{eq:boxsdf}, có thể phóng to nửa cạnh.
+
+\paragraph{Khoảng trống quanh thân xe.} Có hai cách tính, dùng cho hai mục đích:
+\begin{itemize}
+\item \textbf{Chính xác}: 46 điểm cách đều $10\mm$ trên chu vi thân xe; $d_{\text{box}} = \min_j \min(F_{\text{box}}, \sdf_{\text{ngẫu nhiên}})$,
+$d_{\text{wall}} = \min_j F_{\text{wall}}$. Dùng để kiểm tra quỹ đạo cuối cùng.
+\item \textbf{Nhanh}: 3 hình tròn phủ thân xe, tâm trên trục dọc tại $x_i = -47{,}6 + (i + \tfrac12)\tfrac{137{,}5}{3}$,
+bán kính $r = \sqrt{(137{,}5/6)^2 + h_w^2} \approx 49{,}2\mm$; $d = \min_i F(\mathbf c_i) - r$.
+Chỉ cần 3 lần tra (thay vì 46), luôn bi quan hơn cách chính xác vài mm ở hai bên sườn. Dùng trong Hybrid A* và làm mượt.
+\end{itemize}
+Ngưỡng an toàn: \emph{cứng} $d_{\text{box}} \ge 25\mm$, $d_{\text{wall}} \ge 0$; \emph{mềm} (bị phạt chi phí) $50\mm$ và $40\mm$.
+
+\subsection{Quỹ đạo chính}
+
+Quỹ đạo chính (khi chưa biết vật cản ngẫu nhiên) được lập một lần trên máy tính qua 4 bước:
+\begin{enumerate}
+\item \textbf{Hybrid A*} trong không gian $(x, y, \theta)$: lưới $20\mm$, 72 hướng ($5\dg$), mỗi bước là cung dài $40\mm$
+với độ cong $\kappa \in \{0, \pm\frac{1}{2R}, \pm\frac{1}{R}\}$, $R = 150\mm$. Thử đồng thời mọi điểm xuất phát
+$x \in [60, 540]$ (bước $20\mm$) sau vạch xuất phát; đích là $y \le -110\mm$, $x \in [1200, 1800]$, hướng $-90\dg \pm 15\dg$.
+Kết quả: xuất phát tại $x = 200\mm$, $y = -95\mm$.
+\item \textbf{Làm mượt} bằng tối ưu L-BFGS trên các điểm cách đều $\Delta = 40\mm$ (giữ cố định 2 điểm đầu và cuối):
+\begin{equation}
+\begin{aligned}
+J = \sum_j \Big[\, & w_s \frac{\|\mathbf P_{j+1} - 2\mathbf P_j + \mathbf P_{j-1}\|^2}{\Delta^2}
+ + w_{\text{soft}} \Big(\frac{d_s - d_j}{d_s}\Big)_+^2 + w_{\text{hard}} \Big(\frac{d_h + 5 - d_j}{10}\Big)_+^2 \\
+ & + w_\kappa \Big(\frac{|\kappa_j| - 0{,}8\,\kappa_{\max}}{\kappa_{\max}}\Big)_+^2 + w_{\text{dev}} \|\mathbf P_j - \mathbf P_j^0\|^2 \,\Big]
+\end{aligned}
+\label{eq:smooth}
+\end{equation}
+với $(\cdot)_+ = \max(\cdot, 0)$, số hạng khoảng trống tính cho cả box và biên, $w_s = 6$, $w_{\text{soft}} = 6$, $w_{\text{hard}} = 400$,
+$w_\kappa = 300$, $w_{\text{dev}} = 0{,}002$, $\kappa_{\max} = 1/R$; $\kappa_j$ là độ cong qua 3 điểm liên tiếp.
+\item \textbf{Spline bậc ba} theo độ dài cung, lấy mẫu mỗi $10\mm$; mỗi điểm lưu $(s, x, y, \theta, \kappa, v)$.
+\item \textbf{Profile vận tốc} (mục~\ref{sec:speed}).
+\end{enumerate}
+Quỹ đạo thu được dài $2{,}67\,$m (268 điểm), khoảng trống nhỏ nhất tới box $36\mm$, tới biên $31\mm$,
+bán kính cua nhỏ nhất $153\mm$, thời gian ước tính $5{,}8\,$s.
+
+\subsection{Profile vận tốc}\label{sec:speed}
+
+Profile vận tốc làm xe \emph{chạy nhanh ở đoạn thẳng và tự giảm tốc dần trước khúc cua}. Với các điểm quỹ đạo $i$ có độ cong $\kappa_i$:
+\begin{align}
+v_i &\leftarrow \min\Big(v_{\max},\ \sqrt{a_{\text{lat}} / |\kappa_i|}\Big) && \text{(giới hạn gia tốc ngang trong cua)} \\
+v_i &\leftarrow \min\Big(v_i,\ \sqrt{v_{i-1}^2 + 2 a_{\text{acc}} \Delta s}\Big),\ i = 1, \dots, N-1 && \text{(duyệt xuôi: tăng tốc)} \\
+v_i &\leftarrow \min\Big(v_i,\ \sqrt{v_{i+1}^2 + 2 a_{\text{dec}} \Delta s}\Big),\ i = N-2, \dots, 0 && \text{(duyệt ngược: giảm tốc kịp)}
+\end{align}
+với $v_0 = v_{N-1} = 0$, $v_{\max} = 0{,}6\ms$, $a_{\text{lat}} = 0{,}8\,\text{m/s}^2$, $a_{\text{acc}} = a_{\text{dec}} = 1\,\text{m/s}^2$.
+Lượt duyệt ngược đảm bảo trước mỗi khúc cua vận tốc đã giảm đủ để vào cua với gia tốc ngang cho phép.
+Firmware dùng cùng hàm này (\code{traj\_profile}) cho mọi quỹ đạo mới lập trên xe.
+
+\subsection{Vạch chia phần và bảng chỉnh xe}\label{sec:lines}
+
+24 vạch được dựng theo luật: ô thẳng có 6 vạch vuông góc với chiều đi, ô góc có 3 vạch kẻ chéo từ góc trong của chữ U ra biên.
+Mỗi vạch có điểm đầu $\mathbf a$, điểm cuối $\mathbf b$ và pháp tuyến đơn vị $\mathbf n$ theo chiều đi.
+Xe được tính là \emph{đã qua} vạch khi cả 4 góc thân xe $\mathbf c_j$ thoả $(\mathbf c_j - \mathbf a) \cdot \mathbf n > 0$.
+Với mỗi vạch, bảng chỉnh xe cho pose đặt lại xe: đuôi xe cách vạch $2\mm$, thân song song làn,
+vị trí ngang gần quỹ đạo nhất mà vẫn có khoảng trống mềm.
+
+% =====================================================================================================
+\section{Đo lường và điều khiển cấp thấp}
+% =====================================================================================================
+
+\subsection{Odometry}
+Mỗi nhịp 1\,ms, quãng đường hai bánh là $\Delta s_{L,R} = \Delta N_{L,R} \cdot C / N_{\text{cpr}}$ với $C = 140\mm$, $N_{\text{cpr}} = 1400$.
+Quãng đường tâm xe $\Delta s = (\Delta s_L + \Delta s_R)/2$. Góc quay lấy từ con quay
+(chính xác hơn chênh lệch hai bánh vốn bị trượt khi quay); nếu con quay mất tín hiệu thì dùng $\Delta\theta = (\Delta s_R - \Delta s_L)/b$.
+
+\subsection{Con quay}
+Khi khởi động, xe đứng yên $1{,}5\,$s để đo độ lệch không $b_z$. Khi chạy:
+\begin{equation}
+\omega_z = s_g \Big(\frac{g_z}{65{,}5} - b_z\Big)\ [\dg/\text{s}], \qquad
+\psi_k = \psi_{k-1} + \tfrac12 (\omega_{z,k} + \omega_{z,k-1}) \Delta t \quad \text{(tích phân hình thang)}
+\end{equation}
+với $s_g$ là hệ số tỉ lệ đã hiệu chuẩn. Khi xe không chạy và $|\omega_z| < 1{,}5\dg$/s liên tục $300\,$ms, góc $\psi$ được giữ nguyên
+và độ lệch được cập nhật dần $b_z \leftarrow b_z + 0{,}002 (g_z/65{,}5 - b_z)$ (khử trôi khi đứng yên).
+Trong lượt thi chỉ đọc 2 byte của trục $z$ để giữ ngắt ngắn; bus I2C tự gỡ treo khi đọc lỗi 3 lần liên tiếp,
+và cấu hình MPU được kiểm tra lại mỗi $250\,$ms (sụt áp có thể làm MPU tự khởi động lại).
+
+\subsection{Cảm biến ToF}
+Số đo thô được hiệu chuẩn tuyến tính $r = g_i r_{\text{thô}} + o_i$ (hai mốc khoảng cách đo bằng thước).
+Số đo được đọc trễ trung bình $\tau \approx 25\,$ms (nửa khung đo $33\,$ms cộng thời gian chờ đọc), trong lúc đó xe đã đi thêm một đoạn,
+nên firmware bù trễ theo hướng trục cảm biến:
+\begin{equation}
+r \leftarrow r - \bar v\, \tau \cos\alpha_i,
+\end{equation}
+với $\bar v$ là vận tốc trung bình hai bánh đã lọc. Số đo ngoài tầm (giá trị 8190 của VL53L0X) được đánh dấu là không có.
+
+\subsection{Điều khiển vận tốc bánh xe}\label{sec:wheel}
+Tầng điều hướng xuất vận tốc mong muốn $(v_L, v_R)$. Mỗi bánh có một bộ điều khiển vị trí bám tích phân của vận tốc đặt:
+\begin{align}
+\dot v_{\text{ref}} &= \sat\big(v_{\text{lệnh}} - v_{\text{ref}},\ \pm a_w\big), \qquad x_{\text{ref}} = \textstyle\int v_{\text{ref}}\, dt,
+\qquad e = \sat(x_{\text{ref}} - x,\ \pm 200 \text{ xung}) \\
+u &= \underbrace{\operatorname{sign}(v_{\text{ref}})\big(d + |v_{\text{ref}}|/k_v\big)}_{\text{bù trước}}
+ + K_p e + K_i \textstyle\int e\, dt + K_d (v_{\text{ref}} - \hat v), \qquad u \in [-100, 100]\,\%
+\end{align}
+Mô hình bù trước $(d, k_v)$ đo trên xe: $d = 1{,}94\,\%$ / $1{,}54\,\%$, $k_v = 91{,}4$ / $90{,}9$ (xung/s)/\%;
+$K_p = 0{,}4\,\%$/xung, $K_i = 3$, $K_d = 0{,}02$; phần tích phân bị giới hạn $30\,\%$; $\hat v$ là vận tốc đo lọc thông thấp $10\,$ms;
+$a_w = 2{,}5\,\text{m/s}^2$. Vận tốc bánh tối đa được lấy từ mô hình động cơ:
+$v_{w,\max} = 0{,}9 \cdot \min_s (100 - d_s) k_{v,s} / 10 \approx 0{,}81\ms$ (chừa $10\,\%$ PWM cho PID).
+Bù trước làm bánh đạt vận tốc gần như ngay lập tức; PID chỉ phải sửa phần sai lệch nhỏ (ma sát, pin yếu).
+
+% =====================================================================================================
+\section{Định vị bằng EKF}
+% =====================================================================================================
+
+\subsection{Mô hình chuyển động}
+Trạng thái $\mathbf x = [x, y, \theta]^\top$, hiệp phương sai $\mathbf P$. Mỗi nhịp 1\,ms, với $\theta_m = \theta + \Delta\theta/2$:
+\begin{equation}
+\mathbf x^- = \begin{bmatrix} x + \Delta s \cos\theta_m \\ y + \Delta s \sin\theta_m \\ \wrap(\theta + \Delta\theta) \end{bmatrix},
+\qquad
+\mathbf P^- = \mathbf F \mathbf P \mathbf F^\top + \mathbf G \mathbf Q \mathbf G^\top,
+\end{equation}
+\begin{equation}
+\mathbf F = \begin{bmatrix} 1 & 0 & -\Delta s \sin\theta_m \\ 0 & 1 & \Delta s \cos\theta_m \\ 0 & 0 & 1 \end{bmatrix},\quad
+\mathbf G = \begin{bmatrix} \cos\theta_m & -\tfrac12 \Delta s \sin\theta_m \\ \sin\theta_m & \tfrac12 \Delta s \cos\theta_m \\ 0 & 1 \end{bmatrix},\quad
+\mathbf Q = \operatorname{diag}\big(\sigma_s^2, \sigma_\theta^2\big).
+\end{equation}
+Nhiễu quá trình: $\sigma_s = q_d |\Delta s| + 10^{-3}$ với $q_d = 0{,}03$ (trượt bánh $3\,\%$);
+$\sigma_\theta^2 = (q_g \Delta t)^2 + q_s^2 |\Delta\theta| \frac{\pi}{2}$ với $q_g = 0{,}3\dg$/s và $q_s = 0{,}015$.
+Số hạng thứ hai mô tả sai số hệ số tỉ lệ của con quay: đây là sai số hệ thống nên lớn dần theo góc đã quay,
+chuẩn hoá để sau khi quay $90\dg$ thì độ lệch chuẩn là $q_s \cdot 90\dg$.
+Khởi đầu: $\sigma_{xy} = 5\mm$, $\sigma_\theta = 1{,}5\dg$ (sai số đặt xe).
+
+\subsection{Mô hình đo ToF}\label{sec:tofmodel}
+Nón đo của cảm biến $i$ được mô phỏng bằng 5 tia lệch $\delta_k \in \{-12{,}5\dg, -6{,}25\dg, 0, 6{,}25\dg, 12{,}5\dg\}$
+quanh trục $\alpha_i$; VL53L0X trả về vật gần nhất trong nón nên
+\begin{equation}
+h_i(\mathbf x) = \min_k\, t_k, \qquad t_k = \text{giao của tia } \mathbf s_i + t\,\mathbf d(\theta + \alpha_i + \delta_k) \text{ với các box tĩnh},
+\end{equation}
+trong đó $\mathbf s_i$ là vị trí cảm biến. Giao tia -- hình vuông tính bằng phương pháp phiến (slab):
+với mỗi trục, $t_{1,2} = (c \mp h - o)/d$; $t_{\min} = \max$ các cận dưới, $t_{\max} = \min$ các cận trên;
+có giao khi $0 \le t_{\min} \le t_{\max}$, mặt đi vào cho biết pháp tuyến.
+
+Số đo chỉ được dùng để cập nhật khi mô hình chắc chắn đúng:
+(i) cả 5 tia cùng trúng \emph{một mặt} của \emph{cùng một} box (tránh mép box, nơi số đo phụ thuộc nhạy vào góc);
+(ii) góc tới giữa trục cảm biến và pháp tuyến mặt $\le 40\dg$; (iii) khoảng cách $\le 1000\mm$.
+
+\subsection{Cập nhật}
+Ma trận đo $\mathbf H = \partial h_i / \partial \mathbf x$ tính bằng sai phân với bước $(1\mm, 1\mm, 10^{-3}\,\text{rad})$
+(mô hình raycast không có đạo hàm giải tích gọn). Với nhiễu đo $R = (0{,}02\,h + 3)^2$:
+\begin{equation}
+S = \mathbf H \mathbf P^- \mathbf H^\top + R, \qquad \nu = r - h_i(\mathbf x^-),
+\end{equation}
+loại số đo nếu $\nu^2 / S > 9$ (cổng $3\sigma$: số đo trúng vật cản ngẫu nhiên hoặc vật lạ ngoài sân sẽ bị loại). Ngược lại
+\begin{equation}
+\mathbf K = \mathbf P^- \mathbf H^\top / S, \quad \mathbf x = \mathbf x^- + \mathbf K \nu, \quad
+\mathbf P = (\mathbf I - \mathbf K \mathbf H) \mathbf P^- (\mathbf I - \mathbf K \mathbf H)^\top + \mathbf K R \mathbf K^\top .
+\end{equation}
+Dạng Joseph giữ $\mathbf P$ đối xứng xác định dương khi tính bằng số thực 32 bit.
+Mỗi nhịp 1\,ms ngắt chỉ xử lý tối đa một số đo, nên thời gian ngắt luôn ngắn.
+
+% =====================================================================================================
+\section{Bám quỹ đạo}
+% =====================================================================================================
+
+\subsection{Luật điều khiển Kanayama}
+Mỗi $5\,$ms, xe tìm điểm quỹ đạo gần nhất trong cửa sổ 40 điểm phía trước chỉ số hiện tại (không bao giờ lùi chỉ số),
+lấy điểm tham chiếu $(x_r, y_r, \theta_r, \kappa_r)$ và tính sai lệch trong hệ toạ độ xe (đơn vị m):
+\begin{equation}
+e_x = \cos\theta\, \Delta x + \sin\theta\, \Delta y, \qquad e_y = -\sin\theta\, \Delta x + \cos\theta\, \Delta y, \qquad e_\theta = \wrap(\theta_r - \theta).
+\end{equation}
+Luật Kanayama:
+\begin{equation}
+v = v_c \cos e_\theta + k_x e_x, \qquad \omega = v_c \big(\kappa_r + k_y e_y + k_\theta \sin e_\theta\big),
+\label{eq:kanayama}
+\end{equation}
+với $k_x = 1\,\text{s}^{-1}$, $k_y = 300\,\text{m}^{-2}$, $k_\theta = 30\,\text{m}^{-1}$.
+Số hạng $v_c \kappa_r$ là \emph{bù trước theo độ cong}: xe vào cua đúng lúc mà không cần chờ sai lệch xuất hiện;
+các số hạng còn lại kéo xe về đường. Vì $\omega$ tỉ lệ với $v_c$ nên độ "cứng" của bộ điều khiển tự co giãn theo vận tốc.
+
+Vận tốc tham chiếu $v_c$ lấy từ profile tại điểm phía trước $20\mm$ (bù trễ động cơ), không nhỏ hơn $0{,}06\ms$ (trừ điểm cuối),
+tăng tối đa $a_{\text{acc}} \Delta t$ mỗi nhịp và giảm ngay khi profile giảm. Đổi sang vận tốc bánh:
+$v_L = v - \omega b/2$, $v_R = v + \omega b/2$; nếu bánh nào vượt $v_{w,\max}$ thì chia cả hai cho cùng một hệ số
+(giữ nguyên bán kính cua).
+
+\paragraph{Đi lùi.} Trên đoạn lùi, quỹ đạo lưu hướng \emph{chuyển động}; xe điều khiển một "xe ảo" có hướng $\theta + \pi$
+theo \eqref{eq:kanayama} rồi đảo dấu $v$.
+
+\paragraph{Xoay tại chỗ.} $\omega = \sat(4\, e_\theta,\ \pm 120\dg/\text{s})$, $v = 0$; hoàn thành khi $|e_\theta| < 2\dg$
+và hai bánh gần như đứng yên.
+
+\subsection{Phanh khẩn cấp}
+Khi đang đi tiến, nếu cảm biến giữa M0 đo nhỏ hơn $70\mm$ hai lần liên tiếp ($35\mm$ khi đang chạy quỹ đạo cứu), xe đặt $v_c = 0$.
+Xe tự chạy lại khi M0 đo xa hơn ngưỡng $+40\mm$. Nếu dừng quá $0{,}3\,$s, xe chuyển sang lập quỹ đạo cứu (mục~\ref{sec:recovery}).
+Nếu đã hết lượt cứu cho phép và đứng yên quá $3\,$s, xe dừng hẳn (trạng thái kẹt).
+
+% =====================================================================================================
+\section{Phát hiện vật cản ngẫu nhiên}
+% =====================================================================================================
+
+\subsection{Số đo bất thường}
+Một số đo ToF $r$ được coi là \emph{bất thường} (có thể là vật cản ngẫu nhiên) khi $r < 600\mm$ và
+\begin{equation}
+r < e_w - 50\mm, \qquad e_w = \text{khoảng cách ngắn nhất tới box tĩnh trong nón mở rộng } \pm(12{,}5\dg + 5\dg),
+\end{equation}
+(9 tia; không trúng box nào thì luôn bất thường). Nón kiểm tra rộng hơn nón thật để khi hướng ước lượng lệch vài độ,
+góc box tĩnh nằm sát mép nón không bị hiểu nhầm thành vật lạ (lỗi "box ma" đã gặp khi kiểm chứng, mục~\ref{sec:lessons}).
+Số đo bất thường cùng vị trí cảm biến $\mathbf s$, hướng $\varphi$ được đưa vào hàng đợi cho tầng nền.
+
+\subsection{Mô hình một số đo}
+Với các hướng tia $\mathbf d_k$ ($k = 1..5$), một số đo $r$ cho:
+\begin{itemize}
+\item \textbf{cung điểm đo} $\mathbf p_k = \mathbf s + r \mathbf d_k$: ít nhất một điểm nằm trên mặt box;
+\item \textbf{điểm trống} $\mathbf f_{k,m} = \mathbf s + \lambda_m r \mathbf d_k$, $\lambda \in \{0{,}3;\ 0{,}6;\ 0{,}85\}$:
+phần tia phía trước chắc chắn không có vật;
+\item điểm đại diện $\mathbf c$: trung bình các điểm $\mathbf s + (r + 25)\mathbf d_k$ nằm trong ô 4/5 và không sát ($< h + 20\mm$) box tĩnh.
+Nếu không còn điểm nào thì bỏ số đo.
+\end{itemize}
+Chi phí khi giả sử box tâm $\mathbf c_b$ (nửa cạnh $h = 50\mm$), với $\tau = 8\mm$ là sai số cho phép:
+\begin{equation}
+c(\mathbf c_b) = \min\Big( \big(\min_k \sdf(\mathbf p_k)\big)^2
+ + 4 \sum_{\mathbf q \in \{\mathbf p_k, \mathbf f_{k,m}\}} \big(-\sdf(\mathbf q) - \tau\big)_+^2,\ \ 40^2 \Big).
+\end{equation}
+Số hạng đầu kéo cung đo về mặt box, số hạng phạt ngăn box "nuốt" phần tia đã thấy trống; chặn trên $40^2$ giới hạn ảnh hưởng
+của số đo đột biến. Tâm hợp lệ chỉ khi cả box nằm gọn trong ô 4/5 và không chồng box tĩnh.
+
+\subsection{Khớp tâm và quản lý cụm}
+Tâm box là cực tiểu của tổng chi phí các số đo trong cụm (tối đa 24 số đo mới nhất), tìm hai mức:
+thô trên lưới $\pm 160\mm$ bước $20\mm$ (289 tâm), rồi tinh $\pm 15\mm$ bước $3\mm$ (121 tâm).
+\emph{Độ phân tán} $\rho$ là bán kính tập các tâm thô có chi phí không quá cực tiểu $+ 36 n$ (mỗi số đo lệch thêm $\le 6\mm$).
+
+\begin{algorithm}[h]
+\caption{Thêm một số đo bất thường (\code{det\_add})}
+\begin{algorithmic}[1]
+\Require số đo $(\mathbf s, \varphi, r, t)$, ước lượng hiện tại $\hat{\mathbf c}$ (nếu có)
+\If{có $\hat{\mathbf c}$ \textbf{và} $\|\mathbf c - \hat{\mathbf c}\| < 150\mm$}
+  \State thêm vào cụm; nếu đã khớp trong $0{,}1\,$s gần đây thì dừng
+  \State khớp lại; nhận kết quả nếu $\rho \le \max(30\mm, \rho_{\text{cũ}})$ \Comment{cập nhật}
+\ElsIf{không có $\hat{\mathbf c}$ \textbf{hoặc} cụm hiện tại có $< 12$ số đo} \Comment{$\ge 12$: khoá}
+  \State thêm vào danh sách chờ, bỏ số đo cũ hơn $2\,$s
+  \State $\mathcal N \gets$ các số đo chờ có $\|\mathbf c_j - \mathbf c\| < 150\mm$
+  \If{$|\mathcal N| \ge 3$ (hoặc $\ge 6$ nếu thay ước lượng cũ) \textbf{và} các vị trí cảm biến trải $\ge 20\mm$}
+    \State khớp $\mathcal N$ quanh trung bình các $\mathbf c_j$
+    \If{$\rho \le 30\mm$ \textbf{hoặc} $|\mathcal N| \ge 9$} \State $\hat{\mathbf c} \gets$ kết quả; cụm $\gets \mathcal N$ \Comment{phát hiện mới}
+    \EndIf
+  \EndIf
+\EndIf
+\end{algorithmic}
+\end{algorithm}
+
+Yêu cầu nhìn từ ít nhất hai vị trí khác nhau (trải $\ge 20\mm$) giúp tam giác hoá được tâm box.
+Luật chỉ có \emph{một} vật cản ngẫu nhiên nên khi cụm đã có 12 số đo, ước lượng được khoá.
+Khi lập nhánh né, box được phóng to mỗi phía $u = \min(50\mm,\ \rho + 60/\sqrt n)$ để bù độ bất định còn lại.
+
+% =====================================================================================================
+\section{Lập quỹ đạo trên xe}
+% =====================================================================================================
+
+\subsection{Hybrid A*}\label{sec:astar}
+
+Hybrid A* tìm đường trong không gian $(x, y, \theta)$ nhưng giữ toạ độ liên tục của node, nên đường tìm được đi được bởi xe thật.
+Trên xe dùng lưới trạng thái thô hơn bản máy tính để vừa RAM: ô $40\mm$, 36 hướng ($10\dg$).
+
+\paragraph{Bước mở rộng (primitive).} Từ mỗi node: 5 cung đi tiến dài $L = 60\mm$, độ cong $\kappa \in \{0, \pm\frac{1}{2R}, \pm\frac{1}{R}\}$,
+mỗi cung kiểm tra va chạm tại 4 điểm. Khi lập quỹ đạo cứu có thêm 5 cung đi lùi và 2 bước xoay tại chỗ $\pm 30\dg$.
+Một cung bị loại nếu tại bất kỳ điểm nào $d_{\text{box}} < d_h^{\text{box}}$ hoặc $d_{\text{wall}} < d_h^{\text{wall}}$ (cách tính nhanh, mục~\ref{sec:sdf}).
+
+\paragraph{Chi phí.} Với $\bar p$ là phạt khoảng trống mềm trung bình trên cung,
+$p = \big(\frac{50 - d_{\text{box}}}{50}\big)_+^2 + \big(\frac{40 - d_{\text{wall}}}{40}\big)_+^2$:
+\begin{equation}
+g_{\text{bước}} = \begin{cases}
+L \big( w_{\text{chiều}} + 0{,}15\, |\kappa| R + 0{,}6\, |\kappa - \kappa_{\text{trước}}| R + 4 \bar p \big) + 150\, \delta & \text{tiến / lùi} \\
+80\, |\Delta\psi| + 4 L \bar p & \text{xoay}
+\end{cases}
+\end{equation}
+với $w_{\text{chiều}} = 1$ khi tiến và $2$ khi lùi, $\delta = 1$ nếu bước này đổi chiều tiến/lùi so với bước trước (phạt $150\mm$). Các số hạng phạt độ cong và phạt đổi độ cong làm đường mượt và ưu tiên đi thẳng.
+
+\paragraph{Heuristic.} Trên lưới 2D ô $40\mm$ phủ cả sân, một ô bị coi là chặn khi
+\begin{equation}
+F_{\text{box}} < h_w + d_h^{\text{box}} - 2 \quad \text{hoặc} \quad F_{\text{wall}} < h_w + d_h^{\text{wall}} - 2
+\end{equation}
+(trừ $2\mm$ dung sai nội suy).
+Vì thân xe cách tâm trục bánh ít nhất $h_w$ theo mọi hướng, tâm trục bánh ở ô bị chặn thì không có hướng nào hợp lệ:
+đây là điều kiện cần, nên heuristic không loại nhầm đường đi được. Khoảng cách ngắn nhất (8 hướng, chi phí $40$ và $56\mm$)
+từ vùng đích tới mọi ô được tính bằng các lượt quét xuôi -- ngược (Bellman-Ford trên lưới) tới khi hội tụ.
+Giá trị heuristic tại $(x, y)$ là nhỏ nhất qua 4 điểm lưới bao quanh (giá trị $+$ khoảng cách tới điểm lưới).
+Hàng đợi ưu tiên dùng $f = g + w\, h$ (weighted A*): $w = 1{,}3$ cho nhánh né, $w = 2$ cho quỹ đạo cứu.
+
+\emph{Ghi chú thiết kế:} bản đầu dùng ngưỡng lỏng $h_w - 3\mm$ như bản máy tính; heuristic khi đó coi các khe hẹp (xe không lọt) là đi được,
+A* đổ hết 4000 node vào vùng cụt và thất bại. Với ngưỡng mới, cùng tình huống chỉ cần 97 node mở.
+
+\paragraph{Đích.} Một node là đích nếu (i) đã qua vạch đích: $y \le -110\mm$, $x \in [1200, 1800]$, hướng lệch $-90\dg$ không quá $15\dg$;
+hoặc (ii) \emph{nhập lại quỹ đạo nền}: cách một điểm quỹ đạo trong đoạn cho phép không quá $30\mm$, lệch hướng không quá $15\dg$.
+
+\paragraph{Bộ nhớ.} Mỗi node 12 byte: $x, y$ (int16, mm), $\theta$ (int16, $10^{-4}$\,rad), $g$ (uint16, đơn vị $0{,}5$), node cha (uint16),
+chỉ số độ cong, chiều đi. Tối đa 3000 node (36\,KB), heap nhị phân 3000 phần tử, bảng băm 4096 ô (dò tuyến tính)
+ánh xạ trạng thái rời rạc tới node tốt nhất, kèm bitmap trạng thái đã đóng. Toạ độ được làm tròn trước khi tính khoá trạng thái,
+để khoá của một node luôn tính lại được từ chính dữ liệu đã lưu.
+
+\subsection{Làm mượt và nội suy}
+Đường gấp khúc của A* được lấy mẫu lại mỗi $40\mm$ rồi làm mượt với chi phí~\eqref{eq:smooth} (khoảng trống tính bằng cách nhanh).
+Trên xe không có thư viện L-BFGS nên dùng \emph{gradient descent có line search Armijo}: gradient tính bằng sai phân ($0{,}05\mm$)
+và chỉ tính lại 3 số hạng lân cận mỗi điểm; bước chấp nhận khi chi phí giảm đủ (tăng bước $\times 1{,}5$), không thì giảm $\times 0{,}4$;
+mỗi lần lặp một điểm dịch tối đa $3\mm$; 150 lần lặp; giữ cố định 2 điểm đầu và 2 điểm cuối.
+
+Sau đó nội suy \textbf{spline bậc ba not-a-knot} theo tham số độ dài dây cung: hệ phương trình ba đường chéo cho đạo hàm bậc hai
+giải bằng thuật toán Thomas. Spline được duyệt với bước tham số $2{,}5\mm$, tích luỹ độ dài cung thật, và tại mỗi mốc $10\mm$
+nội suy đúng tham số rồi tính điểm:
+\begin{equation}
+\theta = \operatorname{atan2}(y', x'), \qquad \kappa = \frac{x' y'' - y' x''}{(x'^2 + y'^2)^{3/2}} .
+\end{equation}
+
+\subsection{Nhánh né}\label{sec:detour}
+
+\begin{algorithm}[h]
+\caption{Lập nhánh né (\code{plan\_detour})}
+\begin{algorithmic}[1]
+\Require quỹ đạo nền, chỉ số xe $i_c$, tâm box $\hat{\mathbf c}$ (đã phóng to $u$), chỉ số tách sớm nhất $i_{\min}$
+\State tìm đoạn $[i_0, i_1]$ (từ $i_c$) mà thân xe cách box $< 50\mm$; không có thì \Return \textbf{không cần né}
+\For{$\beta \in \{350, 600, 850, 1150, 200\}\mm$} \Comment{lùi điểm tách dần ra xa nếu thất bại}
+  \State $i_s \gets \max(i_{\min},\ i_0 - \beta/10,\ 4)$, \quad $i_j \gets i_1 + 15$ \Comment{tách trước, nhập sau box $150\mm$}
+  \State Hybrid A* (chỉ đi tiến) từ pose tại $i_s$ tới đích "nhập lại quỹ đạo nền sau $i_j$" hoặc vạch đích
+  \State nối [điểm $i_s - 4$, các node A*, điểm nhập $+4$] $\to$ làm mượt $\to$ spline $10\mm$
+  \State ghép: [nền từ $i_c - 20$ tới $i_s - 4$] + [nhánh] + [phần còn lại của nền]
+  \If{khoảng trống \emph{chính xác} từ vị trí xe tới hết $\ge$ ngưỡng cứng}
+    \State tính lại profile vận tốc; \Return quỹ đạo mới
+  \EndIf
+  \State (thử lại với spline đi thẳng qua các node A*, không làm mượt)
+\EndFor
+\State \Return \textbf{thất bại} \Comment{chuyển sang quỹ đạo cứu}
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{Khi nào lập nhánh né.} Mỗi khi tầng nền có ước lượng box mới, hoặc tâm box dịch hơn $25\mm$ so với lần lập trước, và box nằm phía trước xe:
+\begin{enumerate}
+\item Nếu xe đang chạy quỹ đạo chính: lập với $i_{\min} = 0$ (phát hiện sớm, tách ở xa trước box).
+Dùng được nếu điểm tách còn ở phía trước xe.
+\item Ngược lại (phát hiện muộn): lập lại với $i_{\min} = i_c + 8 + 8$ -- tách ngay trước xe, chừa $80\mm$ cho quãng xe đi thêm trong lúc tính.
+\item Không cần né thì giữ nguyên; thất bại thì yêu cầu dừng để lập quỹ đạo cứu.
+\end{enumerate}
+Trong lúc tính và chờ ngắt nhận kết quả, vận tốc bị giới hạn $0{,}3\ms$. Khi nhận, ngắt kiểm tra lại xe còn ở trước điểm tách;
+nếu đã qua thì báo trễ và tầng nền lập lại theo kiểu muộn (tối đa 3 lần, sau đó chuyển sang cứu).
+
+\subsection{Quỹ đạo cứu}\label{sec:recovery}
+Khi kẹt (phanh khẩn cấp quá $0{,}3\,$s) hoặc không né được bằng đi tiến, xe dừng hẳn rồi lập quỹ đạo cho phép lùi và xoay tại chỗ:
+\begin{itemize}
+\item Xe có thể đang đứng sát vật cản hơn ngưỡng an toàn, nên ngưỡng cứng được nới theo khoảng trống hiện tại:
+$d_h^{\text{box}} = \min\big(25,\ \max(d_{\text{box}}(\text{pose}) - 3,\ 8)\big)$, $d_h^{\text{wall}} = \min\big(0,\ d_{\text{wall}}(\text{pose}) - 3\big)$.
+\item Đích: nhập lại quỹ đạo nền sau box $150\mm$ (hoặc sau vị trí xe $300\mm$ nếu chưa biết box), hoặc qua vạch đích.
+\item Đường tìm được tách thành các đoạn theo chiều chuyển động: \emph{xoay} (hướng đích), \emph{lùi}, \emph{tiến};
+mỗi đoạn tiến/lùi nội suy spline nếu vẫn an toàn (khi lùi kiểm tra với thân xe quay ngược), không thì nội suy tuyến tính
+giữa các node (an toàn vì các cung A* đã được kiểm tra).
+\item Phần còn lại của quỹ đạo nền được nối vào đoạn tiến cuối. Các đoạn cứu chạy $0{,}2\ms$, đoạn tiến cuối chạy tốc độ bình thường.
+\item Đi được $300\mm$ trên đoạn tiến cuối thì coi như đã về lại quỹ đạo. Nếu trong lúc cứu tâm box dịch hơn $25\mm$,
+xe dừng và lập lại. Tối đa 3 lần lập thất bại và 8 lần cứu mỗi lượt.
+\end{itemize}
+
+% =====================================================================================================
+\section{Máy trạng thái và chỉnh xe}
+% =====================================================================================================
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  st/.style={draw,rounded corners=4pt,minimum width=26mm,minimum height=9mm,align=center,font=\small},
+  arr/.style={-{Stealth[length=2.5mm]},thick},
+  lab/.style={font=\scriptsize,align=center}]
+\node[st,fill=gray!10] (ready) {READY\\{\scriptsize LED nháy chậm}};
+\node[st,fill=blue!10,right=30mm of ready] (run) {RUN\\{\scriptsize LED sáng liền}};
+\node[st,fill=green!12,right=30mm of run] (fin) {FINISHED\\{\scriptsize LED chớp nhanh}};
+\node[st,fill=orange!12,below=16mm of run] (pause) {PAUSED\\{\scriptsize LED nháy $k$ lần}};
+\node[st,fill=red!10,below=16mm of fin] (stuck) {STUCK\\{\scriptsize LED nháy đôi}};
+\draw[arr] (ready) -- node[above,lab]{KEY} (run);
+\draw[arr] (run) -- node[above,lab]{hết quỹ đạo,\\đứng yên} (fin);
+\draw[arr] ([xshift=-5mm]run.south) -- node[left,lab]{KEY} ([xshift=-5mm]pause.north);
+\draw[arr] ([xshift=5mm]pause.north) -- node[right,lab]{KEY (bấm / giữ)} ([xshift=5mm]run.south);
+\draw[arr] (run) -- node[above,lab,sloped]{kẹt, hết lượt cứu} (stuck);
+\draw[arr] (fin.north) -- ++(0,9mm) -| node[pos=0.25,above,lab]{KEY: chạy lại} (ready.north);
+\end{tikzpicture}
+\caption{Trạng thái lượt chạy. Trong RUN có 3 chế độ: TRACK (bám quỹ đạo tiến/lùi), SPIN (xoay tại chỗ), HALT (dừng chờ quỹ đạo cứu)}
+\end{figure}
+
+Trong RUN, ở mỗi nhịp $5\,$ms, máy trạng thái lần lượt: nhận kết quả lập đường đang chờ (nếu có), xét yêu cầu cứu,
+chạy chế độ hiện tại, cập nhật phanh và kiểm tra vạch chia phần. Xe về đích khi đã tới cuối đoạn tiến cuối cùng và đứng yên.
+
+\subsection{Theo dõi vạch chia phần}
+Theo pose ước lượng, xe kiểm tra lần lượt vạch kế tiếp theo điều kiện 4 góc thân xe (mục~\ref{sec:lines}).
+Chỉ số vạch cuối đã qua $\hat k$ là gợi ý cho bước chỉnh xe.
+
+\subsection{Tự định vị khi chỉnh xe}
+Khi chỉnh xe, nhóm đặt xe sát sau vạch mà \emph{cả xe thật sự} vừa qua (do trọng tài quyết), vị trí ngang tuỳ chọn.
+Vạch đó có thể khác $\hat k$ một vạch nếu xe dừng sát vạch, vì sai số định vị cỡ $10$--$20\mm$ so với khoảng cách vạch $100\mm$.
+Vì vậy khi đang dừng, cứ mỗi $300\,$ms (khi xe đứng yên và có số đo mới, $< 600\,$ms, của ít nhất 3 cảm biến),
+tầng nền tìm vị trí đặt xe khớp nhất với 5 số đo ToF:
+\begin{itemize}
+\item \textbf{Ứng viên}: các vạch $k \in [\hat k - 2,\ \hat k + 2]$ (vạch 0 là vạch xuất phát); trên mỗi vạch, vị trí ngang $a$ bước $10\mm$;
+\begin{equation}
+\mathbf p = \mathbf a_k + a\, \mathbf u_k + (2 + 47{,}6)\, \mathbf n_k, \qquad \theta = \operatorname{atan2}(\mathbf n_k) + j \cdot 1\dg,\ j = -4..4,
+\end{equation}
+với $\mathbf u_k$ là hướng dọc vạch; bỏ các ứng viên làm thân xe chạm box ($d_{\text{box}} < 5\mm$) hoặc ra ngoài biên.
+\item \textbf{Chi phí}: với $m_i$ là số đo, $e_i$ là khoảng cách mong đợi theo map (mô hình 5 tia, gồm cả box ngẫu nhiên nếu đã biết),
+coi giá trị $> 1000\mm$ là "không thấy":
+\begin{equation}
+C = \sum_i c_i + 0{,}5\, |k - \hat k|, \qquad
+c_i = \begin{cases}
+0 & \text{cả hai không thấy} \\
+9 & \text{một bên không thấy} \\
+\min\Big( \big(\frac{m_i - e_i}{0{,}03 m_i + 15}\big)^2,\ 9 \Big) & \text{ngược lại}
+\end{cases}
+\end{equation}
+Chặn $9$ ($3\sigma$) cho mỗi cảm biến để một vật lạ ngoài sân không làm sai kết quả.
+\item \textbf{Độ tin}: gọi $C_2$ là chi phí tốt nhất của các ứng viên cách ứng viên tốt nhất hơn $40\mm$;
+kết quả \emph{chắc chắn} khi $C_2 - C_1 \ge 2$.
+\end{itemize}
+LED nháy $k$ lần là vạch xe nhận ra; có thêm một chớp dài khi chưa chắc chắn.
+\textbf{Bấm} KEY: dùng vị trí tự định vị (nếu chắc chắn). \textbf{Giữ} KEY 1\,s: dùng vạch tự đếm $\hat k$ và pose trong bảng chỉnh xe.
+Sau đó EKF khởi đầu lại với $\sigma_{xy} = 10\mm$, $\sigma_\theta = 3\dg$ và xe lập một quỹ đạo cứu ngắn để nhập lại quỹ đạo nền.
+
+% =====================================================================================================
+\section{Hiện thực trên STM32F411}
+% =====================================================================================================
+
+\subsection{Hai tầng và trao đổi dữ liệu}
+\begin{itemize}
+\item \textbf{Ngắt TIM2 1\,kHz} (ưu tiên 2). SysTick được đặt ưu tiên 0 (cao hơn) vì trong ngắt có đọc I2C của MPU,
+mà hàm I2C của HAL dùng \code{HAL\_GetTick()} để đo timeout; nếu SysTick bị chặn, bus treo sẽ treo luôn ngắt.
+\item \textbf{Hàng đợi một chiều} (một bên ghi, một bên đọc, không cần khoá): số đo ToF (vòng chính $\to$ ngắt, 32 phần tử),
+số đo bất thường (ngắt $\to$ nền, 64), sự kiện log (32). Chỉ số đọc/ghi là \code{volatile}, có rào bộ nhớ (\code{\_\_DMB}).
+\item \textbf{Hai bộ đệm quỹ đạo}: ngắt chỉ đọc bộ đang chạy; tầng nền ghi quỹ đạo mới vào bộ còn lại, rồi đặt cờ "có kết quả".
+Ngắt nhận và đổi bộ ở nhịp kế tiếp. Tầng nền không lập đường mới khi còn kết quả chưa được nhận, nên không bao giờ ghi vào bộ đang chạy.
+\item \textbf{Vùng găng} (tắt ngắt qua PRIMASK) chỉ dùng cho các thao tác ngắn: chụp trạng thái, đặt kết quả, đổi trạng thái khi bấm KEY.
+\item Ở mọi nhịp 1\,ms, \code{nav\_tick()} luôn ghi đủ lệnh bánh (giữ lệnh của nhịp 200\,Hz gần nhất).
+\end{itemize}
+
+\subsection{Bộ nhớ}
+\begin{table}[h]
+\centering
+\caption{Phân bổ RAM của firmware thi (tổng 117{,}7\,KB / 128\,KB)}
+\begin{tabular}{@{}lr@{}}
+\toprule
+Thành phần & Kích thước \\
+\midrule
+Hai bộ đệm quỹ đạo ($2 \times 480$ điểm $\times 24$ byte) & $\approx 23$\,KB \\
+Hybrid A*: node (36\,KB), heap (12\,KB), bảng băm + bitmap (8{,}5\,KB), lưới heuristic (3{,}8\,KB), đường đi (3{,}2\,KB) & $\approx 64$\,KB \\
+Làm mượt, spline & $\approx 13$\,KB \\
+Phát hiện box (số đo chờ, cụm, lưới chi phí) & $\approx 6$\,KB \\
+Tự định vị (480 ứng viên $\times$ 8 byte) & $\approx 4$\,KB \\
+UART, hàng đợi, trạng thái khác & $\approx 8$\,KB \\
+\bottomrule
+\end{tabular}
+\end{table}
+Flash dùng $158$\,KB / $512$\,KB, trong đó $76$\,KB là hai trường khoảng cách.
+Mọi bộ nhớ đều cấp tĩnh (không dùng \code{malloc}), nên kích thước biết trước lúc biên dịch.
+
+\subsection{Thao tác của người dùng}
+Bật nguồn khi xe đứng yên tại vạch xuất phát (tâm trục bánh $x = 200\mm$, $y = -95\mm$, mũi hướng lên) để hiệu chuẩn con quay;
+LED nháy chậm là sẵn sàng; bấm KEY để chạy. Log qua UART (115200) gồm dòng khởi động \code{INIT}, các sự kiện \code{EV}
+(qua vạch, thấy box, né, phanh, cứu, về đích) và trạng thái \code{NS} 10 lần/giây.
+
+% =====================================================================================================
+\section{Kiểm chứng bằng mô phỏng}
+% =====================================================================================================
+
+\subsection{Phương pháp}
+Thư viện \code{lib/nav} không phụ thuộc HAL nên được biên dịch cho máy tính (\code{-DNAV\_HOST}) và gọi từ Python qua \code{ctypes}.
+Mô phỏng (\code{sim\_fw.py}) chạy \emph{chính code C của firmware} trong một mô hình vật lý có nhiễu:
+
+\begin{table}[h]
+\centering
+\caption{Mô hình mô phỏng}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Thành phần & Mô hình \\
+\midrule
+Xe & động học vi sai, bước $1\,$ms; động cơ quán tính bậc 1 ($\tau = 40\,$ms); bán kính bánh lệch ngẫu nhiên $\sigma = 1\,\%$; trượt bánh $\sigma = 3\,\%$ \\
+Encoder & lượng tử hoá 1400 xung/vòng \\
+Con quay & độ lệch dư $0{,}1\dg$/s, sai số tỉ lệ $\sigma = 1\,\%$, nhiễu trắng $0{,}15\dg$/s \\
+ToF & 30\,Hz, nón 5 tia trả về vật gần nhất, nhiễu $2\,\% + 3\mm$, $1\,\%$ số đo đột biến, trễ $25\,$ms \\
+Đặt xe & sai số xuất phát $\sigma = 5\mm$, $1{,}5\dg$ \\
+Thời gian tính & kết quả lập đường đến muộn 25 lần thời gian tính trên máy tính (ước lượng tốc độ STM32) \\
+Chấm điểm & theo luật: vạch chia phần (cả xe), va chạm box, bánh ra ngoài, về đích, tốc độ, chạy sạch \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Kết quả}
+Một lượt \emph{sạch} là về đích, không chạm box, không có bánh ra ngoài vạch. Điểm tối đa có vật cản ngẫu nhiên là
+$185$ (vượt vật cản) $+ 40$ (về đích) $+ \approx 39$ (tốc độ) $+ 10$ (chạy sạch).
+
+\begin{table}[h]
+\centering
+\caption{Lượt chạy không chỉnh xe}
+\begin{tabularx}{\linewidth}{@{}Xrrr@{}}
+\toprule
+Kịch bản & Lượt sạch & Thời gian TB & Điểm TB \\
+\midrule
+Không có vật cản ngẫu nhiên & 1/1 & 5{,}42\,s & 259{,}1 \\
+Vật cản ngẫu nhiên tại mọi vị trí lưới $100\mm$ trong ô 4/5 (68 vị trí $\times$ 3 bộ nhiễu) & 204/204 & 6{,}4--6{,}7\,s & 273{,}9 \\
+100 vị trí ngẫu nhiên, nhiễu $\times 1{,}5$ & 99/100 & 7{,}03\,s & 272{,}8 \\
+60 vị trí ngẫu nhiên, nhiễu $\times 2$ (thử quá tải) & 58/60 & 6{,}54\,s & 273{,}1 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ở các vị trí vật cản chắn ngay lối vào ô 5, xe không né được bằng đi tiến và phải lùi / xoay (thời gian tới $14$--$18\,$s),
+nhưng vẫn về đích sạch. Sai số định vị lớn nhất trong một lượt thường $10$--$30\mm$.
+
+\begin{table}[h]
+\centering
+\caption{Chỉnh xe: 72 lần (3 bố trí vật cản $\times$ 12 thời điểm dừng $\times$ 2 bộ nhiễu); người đặt xe sau vạch \emph{thật} vừa qua}
+\begin{tabularx}{\linewidth}{@{}Xcc@{}}
+\toprule
+Cách chạy tiếp & Đặt theo bảng chỉnh xe & Đặt ngang tuỳ ý \\
+\midrule
+Vạch tự đếm + pose trong bảng (giữ KEY) & 51/72 sạch, lệch TB $49\mm$ & 17/72 sạch, lệch TB $159\mm$ \\
+Tự định vị bằng ToF (bấm KEY) & \textbf{69/72} sạch, lệch TB $11\mm$ & \textbf{64/72} sạch, lệch TB $23\mm$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Kiểm tra riêng bộ tự định vị: 300 lần đặt xe ngẫu nhiên trên cả 25 vạch (vị trí ngang ngẫu nhiên, đặt lệch $5\mm$ / $2\dg$,
+vạch tự đếm sai $\pm 1$ trong $40\,\%$ số lần): 253 lần kết quả \emph{chắc chắn}, cả 253 lần đều đúng vạch,
+sai số vị trí trung bình $6{,}7\mm$; 47 lần còn lại báo chưa chắc chắn (xe dùng vạch tự đếm + bảng).
+
+\subsection{Các lỗi phát hiện nhờ kiểm chứng}\label{sec:lessons}
+\begin{itemize}
+\item \textbf{Heuristic quá lỏng}: Hybrid A* hết 4000 node ở các tình huống cần lùi/xoay. Sửa bằng ngưỡng ô trống $h_w + d_h$ (mục~\ref{sec:astar}).
+\item \textbf{Box ma}: góc box tĩnh ở mép nón ToF bị hiểu nhầm thành vật lạ khi hướng ước lượng lệch $1$--$2\dg$, khiến xe né một vật không có.
+Sửa bằng nón kiểm tra mở rộng $5\dg$ mỗi bên.
+\item \textbf{Thời gian lập đường}: lề chừa cho quãng đi trong lúc tính ban đầu quá lớn ($230\mm$) làm nhánh né luôn thất bại; giảm còn $80\mm$
+kèm giới hạn vận tốc $0{,}3\ms$ cho tới khi nhận kết quả.
+\item \textbf{Lệnh bánh chưa khởi tạo} (phát hiện khi chạy thật): ở 4/5 nhịp 1\,ms lệnh bánh không được ghi nên động cơ liên tục bị tắt -- bật.
+Mô phỏng ban đầu không thấy vì giữ lại lệnh cũ giữa các nhịp; đã sửa cả firmware lẫn mô phỏng (mô phỏng giờ đưa giá trị rác vào mỗi nhịp).
+\item \textbf{Chỉnh xe}: xe hay đếm lệch một vạch khi dừng sát vạch; tự định vị bằng ToF sửa được lỗi này.
+\end{itemize}
+
+\subsection{Hạn chế}
+\begin{itemize}
+\item Mọi số liệu ở trên là \emph{mô phỏng}; chưa kiểm chứng trên sân thật. Hành vi thật của VL53L0X (số đo lẫn khi có hai vật trong nón,
+phản xạ sàn) và thời gian lập đường thật trên STM32 có thể khác mô hình.
+\item Các vạch có ít box xung quanh (16, 17, 22, 23) khó tự định vị; khi đó xe dùng vạch tự đếm và vị trí trong bảng.
+\item Sau khi chỉnh xe, đôi khi xe vẫn nhận nhầm box ma rồi chạm box (khoảng $4\,\%$ số lần chỉnh xe trong mô phỏng).
+\end{itemize}
+
+\end{document}

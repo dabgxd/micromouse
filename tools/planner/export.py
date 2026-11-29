@@ -1,4 +1,4 @@
-"""Xuất trajectory.h cho firmware, bảng chỉnh xe và hình vẽ."""
+"""Xuất bảng chỉnh xe và hình vẽ quỹ đạo (dữ liệu cho firmware: export_c.py)."""
 import matplotlib
 
 matplotlib.use("Agg")
@@ -7,50 +7,6 @@ import numpy as np  # noqa: E402
 from matplotlib.patches import Polygon, Rectangle  # noqa: E402
 
 from partitions import car_corners, describe_line  # noqa: E402
-
-
-def write_header(path, m, car, traj, v, lines, cross, rec, t_total):
-    L = []
-    w = L.append
-    w("/* Tự động sinh bởi tools/planner/plan.py - KHÔNG SỬA TAY. */")
-    w("#ifndef TRAJECTORY_DATA_H")
-    w("#define TRAJECTORY_DATA_H")
-    w("")
-    w("#include <stdint.h>")
-    w("")
-    w("/* Đơn vị: mm, rad, m/s. Gốc: góc dưới-trái ô 1; pose là tâm trục bánh. */")
-    w("typedef struct { float s, x, y, th, k, v; } traj_pt_t;")
-    w("typedef struct { float ax, ay, nx, ny; int16_t traj_idx; float rx, ry, rth; } part_line_t;")
-    w("typedef struct { float x, y; } box_t;")
-    w("")
-    w(f"#define TRAJ_N            {len(traj)}")
-    w(f"#define TRAJ_LENGTH_MM    {traj[-1, 0]:.1f}f")
-    w(f"#define TRAJ_EST_TIME_S   {t_total:.2f}f")
-    w(f"#define PART_N            {len(lines)}")
-    w(f"#define BOX_N             {len(m.boxes)}")
-    w(f"#define BOX_HALF_MM       {m.box / 2:.1f}f")
-    w("")
-    w("static const traj_pt_t TRAJ[TRAJ_N] = {")
-    for (s, x, y, th, k), vv in zip(traj, v):
-        w(f"  {{{s:.1f}f, {x:.1f}f, {y:.1f}f, {th:.5f}f, {k:.6f}f, {vv:.3f}f}},")
-    w("};")
-    w("")
-    w("/* Vạch chia phần: điểm a, pháp tuyến hướng đi, chỉ số mẫu khi cả xe qua vạch, pose đặt lại khi chỉnh xe. */")
-    w("static const part_line_t PART_LINES[PART_N] = {")
-    for ln, idx, r in zip(lines, cross, rec):
-        rx, ry, rth = r["pose"] if r else (0.0, 0.0, 0.0)
-        w(f"  {{{ln.a[0]:.1f}f, {ln.a[1]:.1f}f, {ln.n[0]:.4f}f, {ln.n[1]:.4f}f, "
-          f"{-1 if idx is None else idx}, {rx:.1f}f, {ry:.1f}f, {rth:.5f}f}}, /* vạch {ln.k}, ô {ln.tile} */")
-    w("};")
-    w("")
-    w("static const box_t STATIC_BOXES[BOX_N] = {")
-    for bid, x, y in m.boxes:
-        w(f"  {{{x:.1f}f, {y:.1f}f}}, /* #{bid} */")
-    w("};")
-    w("")
-    w("#endif /* TRAJECTORY_DATA_H */")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("\n".join(L) + "\n")
 
 
 def write_recovery(path, m, lines, rec, box_line):
